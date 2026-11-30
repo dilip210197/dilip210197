@@ -1,27 +1,62 @@
-jest.mock('react-redux', () => ({
-  ...jest.requireActual('react-redux'),
+// ============================================
+// SNAPSHOT TESTS
+// ============================================
 
-  connect: (mapState, mapDispatch) => Component => {
-    Component.__mapStateToProps = mapState;
-    Component.__mapDispatchToProps = mapDispatch;
+describe('Snapshot Tests', () => {
 
-    return Component;
-  },
-}));
+  test('matches default screen snapshot', async () => {
+    const view = await render(
+      <LoungesDetailsScreen {...createProps()} />
+    );
 
-const ScreenModule = require(
-  '../modules/lounges/LoungesDetailsScreen'
-);
+    expect(view.toJSON()).toMatchSnapshot();
+  });
 
-const LoungesDetailsScreen =
-  ScreenModule.LoungesDetailsScreen ||
-  ScreenModule.default.WrappedComponent ||
-  ScreenModule.default;
+  test('matches loading state snapshot', async () => {
+    const view = await render(
+      <LoungesDetailsScreen
+        {...createProps()}
+        isLoading={true}
+      />
+    );
 
-const mapStateToProps =
-  ScreenModule.mapStateToProps ||
-  LoungesDetailsScreen.__mapStateToProps;
+    expect(view.toJSON()).toMatchSnapshot();
+  });
 
-const mapDispatchToProps =
-  ScreenModule.mapDispatchToProps ||
-  LoungesDetailsScreen.__mapDispatchToProps;
+  test('matches failure state snapshot', async () => {
+    const view = await render(
+      <LoungesDetailsScreen
+        {...createProps()}
+        isLoading={false}
+        isFail={true}
+      />
+    );
+
+    expect(view.toJSON()).toMatchSnapshot();
+  });
+
+  test('matches imperial distance snapshot', async () => {
+    const view = await render(
+      <LoungesDetailsScreen
+        {...createProps()}
+        isImperial={true}
+        distanceUnit="mi"
+      />
+    );
+
+    expect(view.toJSON()).toMatchSnapshot();
+  });
+
+  test('matches metric distance snapshot', async () => {
+    const view = await render(
+      <LoungesDetailsScreen
+        {...createProps()}
+        isImperial={false}
+        distanceUnit="km"
+      />
+    );
+
+    expect(view.toJSON()).toMatchSnapshot();
+  });
+
+});
