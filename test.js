@@ -269,4 +269,46 @@ describe('OnBoardingScreen', () => {
       }),
     );
   });
+
+// Snapshot Test Cases
+describe('OnBoardingScreen Snapshot Testing', () => {
+
+  // Snapshot 1: Welcome Screen
+  it('matches the welcome screen snapshot', async () => {
+    await renderOnboarding();
+
+    expect(screen.toJSON()).toMatchSnapshot();
+  });
+
+  // Snapshot 2: Explore Screen
+  it('matches the explore screen snapshot', async () => {
+    await renderOnboarding();
+
+    await pressNext(1);
+
+    expect(screen.toJSON()).toMatchSnapshot();
+  });
+
+  // Snapshot 3: Find Screen
+  it('matches the find screen snapshot', async () => {
+    await renderOnboarding();
+
+    await pressNext(1);
+    await pressNext(2);
+
+    expect(screen.toJSON()).toMatchSnapshot();
+  });
+
+  // Snapshot 4: Learn Screen
+  it('matches the learn screen snapshot', async () => {
+    await renderOnboarding();
+
+    await navigateToLastSlide();
+
+    expect(screen.toJSON()).toMatchSnapshot();
+  });
+
+});
+
+
 });
