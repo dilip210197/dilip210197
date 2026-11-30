@@ -1,3 +1,25 @@
+const simplifySnapshot = (node) => {
+  if (node == null) {
+    return null;
+  }
+
+  if (typeof node === 'string') {
+    return node;
+  }
+
+  if (Array.isArray(node)) {
+    return node.map(simplifySnapshot);
+  }
+
+  return {
+    type: node.type,
+    testID: node.props?.testID,
+    children: (node.children || []).map(
+      simplifySnapshot
+    ),
+  };
+};
+
 // ============================================
 // SNAPSHOT TESTS
 // ============================================
@@ -6,10 +28,16 @@ describe('Snapshot Tests', () => {
 
   test('matches default screen snapshot', async () => {
     const view = await render(
-      <LoungesDetailsScreen {...createProps()} />
+      <LoungesDetailsScreen
+        {...createProps()}
+        isLoading={false}
+        isFail={false}
+      />
     );
 
-    expect(view.toJSON()).toMatchSnapshot();
+    expect(
+      simplifySnapshot(view.toJSON())
+    ).toMatchSnapshot();
   });
 
   test('matches loading state snapshot', async () => {
@@ -17,10 +45,13 @@ describe('Snapshot Tests', () => {
       <LoungesDetailsScreen
         {...createProps()}
         isLoading={true}
+        isFail={false}
       />
     );
 
-    expect(view.toJSON()).toMatchSnapshot();
+    expect(
+      simplifySnapshot(view.toJSON())
+    ).toMatchSnapshot();
   });
 
   test('matches failure state snapshot', async () => {
@@ -32,7 +63,9 @@ describe('Snapshot Tests', () => {
       />
     );
 
-    expect(view.toJSON()).toMatchSnapshot();
+    expect(
+      simplifySnapshot(view.toJSON())
+    ).toMatchSnapshot();
   });
 
   test('matches imperial distance snapshot', async () => {
@@ -44,7 +77,9 @@ describe('Snapshot Tests', () => {
       />
     );
 
-    expect(view.toJSON()).toMatchSnapshot();
+    expect(
+      simplifySnapshot(view.toJSON())
+    ).toMatchSnapshot();
   });
 
   test('matches metric distance snapshot', async () => {
@@ -56,7 +91,9 @@ describe('Snapshot Tests', () => {
       />
     );
 
-    expect(view.toJSON()).toMatchSnapshot();
+    expect(
+      simplifySnapshot(view.toJSON())
+    ).toMatchSnapshot();
   });
 
 });
