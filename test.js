@@ -1,13 +1,3 @@
-import * as RNLocalize from 'react-native-localize';
-import i18n from 'i18n-js';
-import moment from 'moment';
-import numeral from '@elastic/numeral';
-
-// Bypass any global mock of languageProvider in Jest setup
-jest.unmock('../../js/common/language/languageProvider');
-
-import LanguageProvider from '../../js/common/language/languageProvider';
-
 jest.mock('react-native-localize', () => ({
   getLocales: jest.fn(),
   getCurrencies: jest.fn(),
@@ -42,6 +32,14 @@ jest.mock('@elastic/numeral/languages', () => [
   { id: 'pt', lang: { delimiters: {} } },
   { id: 'zh', lang: { delimiters: {} } },
 ]);
+
+import * as RNLocalize from 'react-native-localize';
+import i18n from 'i18n-js';
+import moment from 'moment';
+import numeral from '@elastic/numeral';
+
+const LanguageProviderModule = jest.requireActual('../common/language/languageProvider');
+const LanguageProvider = LanguageProviderModule.default || LanguageProviderModule;
 
 describe('languageProvider', () => {
   let provider;
