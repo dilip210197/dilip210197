@@ -1,314 +1,136 @@
+import { StyleSheet, Platform } from 'react-native';
+import { flattenStyles } from './DCIStyleSheetHelper';
+import { getTheme } from '../styles/theme';
 
-import React from 'react';
-import {View, Text, TouchableOpacity} from 'react-native';
-import {
-  render,
-  screen,
-  fireEvent,
-  waitFor,
-} from '@testing-library/react-native';
-
-import Preference from 'react-native-preference';
-import {CommonActions} from '@react-navigation/native';
-
-import OnBoardingScreen from './OnBoardingScreen';
-
-const mockScrollBy = jest.fn();
-const mockKillSwitchProperties = {
-  binSetting: {isEnabled: false},
-};
-
-// Native preference storage
-jest.mock('react-native-preference', () => ({
-  __esModule: true,
-  default: {
-    set: jest.fn(),
+// Mock dependencies
+jest.mock('react-native', () => ({
+  StyleSheet: {
+    create: jest.fn((styles) => styles),
+  },
+  Platform: {
+    OS: 'ios',
   },
 }));
 
-// Navigation
-jest.mock('@react-navigation/native', () => ({
-  CommonActions: {
-    reset: jest.fn(config => ({
-      type: 'RESET',
-      payload: config,
-    })),
-  },
+jest.mock('./DCIStyleSheetHelper', () => ({
+  flattenStyles: jest.fn((style) => style),
 }));
 
-// Translations
-jest.mock('../../common/language/languageProvider', () => ({
-  __esModule: true,
-  default: class LanguageProvider {
-    getText(key) {
-      return key;
-    }
-  },
+jest.mock('../styles/theme', () => ({
+  getTheme: jest.fn(() => ({
+    FONT_FAMILY: 'CustomFont-Regular',
+  })),
 }));
 
-// Kill-switch configuration
-jest.mock('../../common/network/killSwitchCache', () => ({
-  __esModule: true,
-  default: class KillSwitchConfig {
-    get moduleProperties() {
-      return mockKillSwitchProperties;
-    }
-  },
-}));
-
-// Theme wrapper
-jest.mock('../../common/components/Themeable', () => {
-  const React = require('react');
-  const {View} = require('react-native');
-
-  return {
-    __esModule: true,
-    default: ({children}) =>
-      React.createElement(View, null, children),
-  };
-});
-
-// Icons
-jest.mock('../../common/components/Icon', () => {
-  const React = require('react');
-  const {View} = require('react-native');
-
-  return {
-    __esModule: true,
-    default: () => React.createElement(View),
-  };
-});
-
-// Custom button
-jest.mock('../../common/components/Button', () => {
-  const React = require('react');
-  const {Text, TouchableOpacity} = require('react-native');
-
-  return {
-    __esModule: true,
-    default: ({title, onPress}) => (
-      <TouchableOpacity onPress={onPress}>
-        <Text>{title}</Text>
-      </TouchableOpacity>
-    ),
-  };
-});
-
-// Swiper mock
-jest.mock('react-native-swiper', () => {
-  const React = require('react');
-  const {View} = require('react-native');
-
-  return React.forwardRef(
-    ({children, onIndexChanged}, ref) => {
-      const [index, setIndex] = React.useState(0);
-
-      React.useImperativeHandle(ref, () => ({
-        scrollBy: amount => {
-          mockScrollBy(amount);
-
-          setIndex(current => {
-            const next = Math.min(
-              current + amount,
-              React.Children.count(children) - 1,
-            );
-
-            onIndexChanged?.(next);
-            return next;
-          });
-        },
-      }));
-
-      return (
-        <View testID="onboarding-swiper">
-          {React.Children.toArray(children)[index]}
-        </View>
-      );
-    },
-  );
-});
-
-describe('OnBoardingScreen', () => {
-  const mockDispatch = jest.fn();
-
-  const navigation = {
-    dispatch: mockDispatch,
-  };
-
+describe('DCIStyleSheet', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockKillSwitchProperties.binSetting.isEnabled = false;
   });
 
-  test('renders the first onboarding slide', async () => {
-    await render(
-      <OnBoardingScreen navigation={navigation} />,
-    );
+  describe('when Platform.OS is "ios"', () => {
+    let DCIStyleSheet;
+    let getPlatformStyles;
 
-    expect(
-      screen.getByText('welcome_screen'),
-    ).toBeTruthy();
+    beforeEach(() => {
+      jest.isolateModules(() => {
+        Platform.OS = 'ios';
+        const module = require('./DCIStyleSheet');
+        DCIStyleSheet = module.default;
+        getPlatformStyles = module.getPlatformStyles;
+      });
+    });
 
-    expect(
-      screen.getByText('welcome_screen_text'),
-    ).toBeTruthy();
-  });
+    it('should flatten styles with iOS platformConfig in getPlatformStyles', () => {
+      const mockStyles = {
+        container: { flex: 1 },
+        text: { fontSize: 14 },
+      };
 
-  test('saves default unit on mount', async () => {
-    await render(
-      <OnBoardingScreen navigation={navigation} />,
-    );
+      flattenStyles.mockImplementation((style) => ({ ...style, flattened: true }));
 
-    expect(Preference.set).toHaveBeenCalledWith(
-      'DEFAULT_UNIT',
-      expect.anything(),
-    );
-  });
+      const result = getPlatformStyles(mockStyles);
 
-  test('moves to next slide when Next is pressed', async () => {
-    await render(
-      <OnBoardingScreen navigation={navigation} />,
-    );
+      expect(flattenStyles).toHaveBeenCalledTimes(2);
+      expect(flattenStyles).toHaveBeenNthCalledWith(
+        1,
+        mockStyles.container,
+        expect.objectContaining({
+          isIOS: true,
+          isAndroid: false,
+        })
+      );
+      expect(flattenStyles).toHaveBeenNthCalledWith(
+        2,
+        mockStyles.text,
+        expect.objectContaining({
+          isIOS: true,
+          isAndroid: false,
+        })
+      );
+      expect(result).toEqual({
+        container: { flex: 1, flattened: true },
+        text: { fontSize: 14, flattened: true },
+      });
+    });
 
-    fireEvent.press(screen.getByText('NEXT'));
+    it('should call StyleSheet.create with processed platform styles', () => {
+      const mockStyles = {
+        button: { padding: 10 },
+      };
 
-    expect(mockScrollBy).toHaveBeenCalledWith(1);
+      const result = DCIStyleSheet.create(mockStyles);
 
-    await waitFor(() => {
-      expect(
-        screen.getByText('explore_screen'),
-      ).toBeTruthy();
+      expect(flattenStyles).toHaveBeenCalledWith(
+        mockStyles.button,
+        expect.objectContaining({ isIOS: true, isAndroid: false })
+      );
+      expect(StyleSheet.create).toHaveBeenCalledWith({
+        button: { padding: 10 },
+      });
+      expect(result).toEqual({
+        button: { padding: 10 },
+      });
     });
   });
 
-  test('moves through all four slides', async () => {
-    await render(
-      <OnBoardingScreen navigation={navigation} />,
-    );
+  describe('when Platform.OS is "android"', () => {
+    let DCIStyleSheet;
+    let getPlatformStyles;
 
-    fireEvent.press(screen.getByText('NEXT'));
-    fireEvent.press(screen.getByText('NEXT'));
-    fireEvent.press(screen.getByText('NEXT'));
+    beforeEach(() => {
+      jest.isolateModules(() => {
+        Platform.OS = 'android';
+        const module = require('./DCIStyleSheet');
+        DCIStyleSheet = module.default;
+        getPlatformStyles = module.getPlatformStyles;
+      });
+    });
 
-    await waitFor(() => {
-      expect(
-        screen.getByText('learn_screen'),
-      ).toBeTruthy();
+    it('should flatten styles with Android platformConfig', () => {
+      const mockStyles = {
+        header: { height: 50 },
+      };
+
+      getPlatformStyles(mockStyles);
+
+      expect(flattenStyles).toHaveBeenCalledWith(
+        mockStyles.header,
+        expect.objectContaining({
+          isIOS: false,
+          isAndroid: true,
+        })
+      );
     });
   });
 
-  test('hides Skip on final slide', async () => {
-    await render(
-      <OnBoardingScreen navigation={navigation} />,
-    );
+  describe('edge cases', () => {
+    it('should handle an empty styles object gracefully', () => {
+      const DCIStyleSheet = require('./DCIStyleSheet').default;
+      const result = DCIStyleSheet.create({});
 
-    fireEvent.press(screen.getByText('NEXT'));
-    fireEvent.press(screen.getByText('NEXT'));
-    fireEvent.press(screen.getByText('NEXT'));
-
-    await waitFor(() => {
-      expect(
-        screen.queryByText('skip'),
-      ).toBeNull();
+      expect(flattenStyles).not.toHaveBeenCalled();
+      expect(StyleSheet.create).toHaveBeenCalledWith({});
+      expect(result).toEqual({});
     });
   });
-
-  test('Skip completes onboarding', async () => {
-    await render(
-      <OnBoardingScreen navigation={navigation} />,
-    );
-
-    fireEvent.press(screen.getByText('skip'));
-
-    expect(Preference.set).toHaveBeenCalledWith(
-      'FIRST_APP_LAUNCH',
-      'true',
-    );
-
-    expect(CommonActions.reset).toHaveBeenCalled();
-    expect(mockDispatch).toHaveBeenCalled();
-  });
-
-  test('completing final slide saves preference', async () => {
-    await render(
-      <OnBoardingScreen navigation={navigation} />,
-    );
-
-    fireEvent.press(screen.getByText('NEXT'));
-    fireEvent.press(screen.getByText('NEXT'));
-    fireEvent.press(screen.getByText('NEXT'));
-
-    // The final button uses the translation key
-    // "next" in your implementation.
-    fireEvent.press(screen.getByText('NEXT'));
-
-    expect(Preference.set).toHaveBeenCalledWith(
-      'FIRST_APP_LAUNCH',
-      'true',
-    );
-
-    expect(mockDispatch).toHaveBeenCalled();
-  });
-
-  test('uses Bin Entry when bin setting is enabled', async () => {
-    mockKillSwitchProperties.binSetting.isEnabled = true;
-
-    await render(
-      <OnBoardingScreen navigation={navigation} />,
-    );
-
-    fireEvent.press(screen.getByText('skip'));
-
-    expect(CommonActions.reset).toHaveBeenCalledWith(
-      expect.objectContaining({
-        routes: [
-          expect.objectContaining({
-            name: expect.any(String),
-          }),
-        ],
-      }),
-    );
-  });
-
-// Snapshot Test Cases
-describe('OnBoardingScreen Snapshot Testing', () => {
-
-  // Snapshot 1: Welcome Screen
-  it('matches the welcome screen snapshot', async () => {
-    await renderOnboarding();
-
-    expect(screen.toJSON()).toMatchSnapshot();
-  });
-
-  // Snapshot 2: Explore Screen
-  it('matches the explore screen snapshot', async () => {
-    await renderOnboarding();
-
-    await pressNext(1);
-
-    expect(screen.toJSON()).toMatchSnapshot();
-  });
-
-  // Snapshot 3: Find Screen
-  it('matches the find screen snapshot', async () => {
-    await renderOnboarding();
-
-    await pressNext(1);
-    await pressNext(2);
-
-    expect(screen.toJSON()).toMatchSnapshot();
-  });
-
-  // Snapshot 4: Learn Screen
-  it('matches the learn screen snapshot', async () => {
-    await renderOnboarding();
-
-    await navigateToLastSlide();
-
-    expect(screen.toJSON()).toMatchSnapshot();
-  });
-
-});
-
-
 });
