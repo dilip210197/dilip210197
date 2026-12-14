@@ -2,6 +2,10 @@ import * as RNLocalize from 'react-native-localize';
 import i18n from 'i18n-js';
 import moment from 'moment';
 import numeral from '@elastic/numeral';
+
+// Bypass any global mock of languageProvider in Jest setup
+jest.unmock('../../js/common/language/languageProvider');
+
 import LanguageProvider from '../../js/common/language/languageProvider';
 
 jest.mock('react-native-localize', () => ({
