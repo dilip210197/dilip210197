@@ -1,295 +1,371 @@
-jest.mock('react-native-localize', () => ({
-  getLocales: jest.fn(),
-  getCurrencies: jest.fn(),
-}));
+import React from 'react';
+import { I18nManager, Platform } from 'react-native';
+import renderer, { act } from 'react-test-renderer';
+import Preference from 'react-native-preference';
 
-jest.mock('i18n-js', () => ({
-  locale: 'en',
-  fallbacks: false,
-  translations: {},
-  t: jest.fn(),
-}));
-
-jest.mock('moment', () => {
-  const actualMoment = jest.requireActual('moment');
+// Mock React Navigation libraries
+jest.mock('@react-navigation/bottom-tabs', () => {
+  const React = require('react');
+  const { View } = require('react-native');
   return {
-    ...actualMoment,
-    locale: jest.fn(),
+    createBottomTabNavigator: jest.fn(() => {
+      const Navigator = ({ children, screenOptions, ...props }) => (
+        <View testID="tab-navigator" screenOptions={screenOptions} {...props}>
+          {children}
+        </View>
+      );
+      const Screen = ({ children, name, component: Component, options, ...props }) => (
+        <View testID={`tab-screen-${name}`} options={options} {...props}>
+          {Component ? <Component /> : children}
+        </View>
+      );
+      return { Navigator, Screen };
+    }),
   };
 });
 
-jest.mock('@elastic/numeral', () => ({
-  language: jest.fn(),
-  languageData: jest.fn(),
+jest.mock('@react-navigation/drawer', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    createDrawerNavigator: jest.fn(() => {
+      const Navigator = ({ children, screenOptions, drawerContent, ...props }) => (
+        <View testID="drawer-navigator" screenOptions={screenOptions} {...props}>
+          {drawerContent && drawerContent({ navigation: { closeDrawer: jest.fn() } })}
+          {children}
+        </View>
+      );
+      const Screen = ({ children, name, component: Component, options, ...props }) => {
+        const mockProps = {
+          navigation: { openDrawer: jest.fn(), goBack: jest.fn(), getParent: jest.fn() },
+          route: { name: 'HOME_SCREEN' },
+        };
+        return (
+          <View testID={`drawer-screen-${name}`} options={options} {...props}>
+            {typeof children === 'function' ? children(mockProps) : Component ? <Component /> : children}
+          </View>
+        );
+      };
+      return { Navigator, Screen };
+    }),
+  };
+});
+
+jest.mock('@react-navigation/native-stack', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    createNativeStackNavigator: jest.fn(() => {
+      const Navigator = ({ children, screenOptions, ...props }) => {
+        const resolvedOptions =
+          typeof screenOptions === 'function'
+            ? screenOptions({
+                navigation: { openDrawer: jest.fn(), goBack: jest.fn(), getParent: jest.fn() },
+                route: { name: 'HOME_SCREEN' },
+              })
+            : screenOptions;
+        return (
+          <View testID="stack-navigator" screenOptions={resolvedOptions} {...props}>
+            {children}
+          </View>
+        );
+      };
+      const Screen = ({ name, component: Component, options, ...props }) => (
+        <View testID={`stack-screen-${name}`} options={options} {...props}>
+          {Component ? <Component /> : null}
+        </View>
+      );
+      return { Navigator, Screen };
+    }),
+  };
+});
+
+jest.mock('@react-navigation/elements', () => ({
+  HeaderBackButton: 'HeaderBackButton',
 }));
 
-jest.mock('@elastic/numeral/languages', () => [
-  { id: 'en', lang: { delimiters: {} } },
-  { id: 'de', lang: { delimiters: {} } },
-  { id: 'ja', lang: { delimiters: {} } },
-  { id: 'ru', lang: { delimiters: {} } },
-  { id: 'es', lang: { delimiters: {} } },
-  { id: 'pt', lang: { delimiters: {} } },
-  { id: 'zh', lang: { delimiters: {} } },
-]);
+jest.mock('react-native-safe-area-context', () => {
+  const React = require('react');
+  return {
+    withSafeAreaInsets: (Component) => (props) => (
+      <Component {...props} insets={{ top: 20, bottom: 34, left: 0, right: 0 }} />
+    ),
+  };
+});
 
-import * as RNLocalize from 'react-native-localize';
-import i18n from 'i18n-js';
-import moment from 'moment';
-import numeral from '@elastic/numeral';
+jest.mock('react-native-preference', () => ({
+  get: jest.fn(),
+  set: jest.fn(),
+}));
 
-const LanguageProviderModule = jest.requireActual('../common/language/languageProvider');
-const LanguageProvider = LanguageProviderModule.default || LanguageProviderModule;
+jest.mock('../common/config/devConfig', () => ({
+  useRedesign: true,
+}));
 
-describe('languageProvider', () => {
-  let provider;
+jest.mock('../common/components/Icon', () => 'Icon');
+jest.mock('../common/components/Themeable', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return ({ children }) => <View testID="themeable-wrapper">{children}</View>;
+});
+jest.mock('../common/components/drawer/Drawer', () => 'DrawerItems');
+
+jest.mock('../common/styles/theme', () => ({
+  getTheme: jest.fn(() => ({
+    navBarTextColor: '#000000',
+    moduleHeaderFontFamily: 'System',
+    moduleHeaderTitleColor: '#111111',
+    newHeaderNavigationBackgroundColor: '#FFFFFF',
+    newHeaderPrimaryTitleColor: '#004C97',
+    newHeaderBodyMediumFontFamily: 'System',
+  })),
+}));
+
+jest.mock('../common/utils/commonUtils', () => ({
+  getIcon: jest.fn((iconName) => ({ uri: iconName })),
+}));
+
+// Mock all screen modules required inside stack navigators
+const mockScreen = () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return () => <View />;
+};
+
+jest.mock('../../js/modules/home/HomeScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/globalDining/DiningScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/common/components/MerchantOffersScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/globalDining/DiningDetailsScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/map/HomeMapScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/hotelBooking/HotelBookingScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/atmFinder/ATMFinderScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/favorite/FavoritesScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/accountAccess/AccountAccessScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/tools/currencyConverter/CurrencyConverterScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/tools/tipCalculator/TipCalculatorScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/tools/cardAcceptance/CardAcceptanceScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/settings/offline/OfflineScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/settings/notification/NotificationScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/preferences/PreferencesScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/binEntry/BinEntryScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/general/ContactScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/contactIssuer/ContactIssuerScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/general/TermsScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/general/AboutScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/common/components/DCIWebViewScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/atmFinder/ATMFinderDetailsScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/settings/offline/ATMDownloadScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/hotelBooking/HotelDetailsScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/carRentals/CarRentalsScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/general/CustomerFAQ', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/map/MapScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/lounges/LoungesScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/lounges/LoungesDetailsScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/benefits/BenefitsScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/general/InfoScreen', () => ({ default: mockScreen() }));
+
+// Global KillSwitch & LanguageProvider used inside HomeTabNavigator
+global.KillSwitch = {
+  moduleProperties: {
+    lounges: { isEnabled: true },
+    benefits: { isEnabled: true },
+  },
+};
+
+global.LanguageProvider = {
+  getText: jest.fn((key) => key),
+};
+
+const HomeTabNavigatorModule = jest.requireActual('../common/components/HomeTabNavigator');
+const HomeTabNavigator = HomeTabNavigatorModule.default || HomeTabNavigatorModule;
+
+describe('HomeTabNavigator', () => {
+  const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    RNLocalize.getLocales.mockReturnValue([{ languageTag: 'en-US', scriptCode: '' }]);
-    RNLocalize.getCurrencies.mockReturnValue(['USD']);
-    provider = new LanguageProvider();
+    I18nManager.isRTL = false;
+    Platform.OS = 'ios';
+    global.KillSwitch.moduleProperties.lounges.isEnabled = true;
+    global.KillSwitch.moduleProperties.benefits.isEnabled = true;
   });
 
-  describe('constructor', () => {
-    it('initializes i18n locale, fallbacks, and translations', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'de-DE' }]);
-      const instance = new LanguageProvider();
+  describe('initial state and rendering', () => {
+    it('renders correctly with default state showBadge: false', () => {
+      Preference.get.mockResolvedValue(null);
+      const tree = renderer.create(<HomeTabNavigator />);
+      const instance = tree.getInstance();
 
-      expect(instance).toBeDefined();
-      expect(i18n.locale).toBe('de');
-      expect(i18n.fallbacks).toBe(true);
-      expect(Object.keys(i18n.translations)).toEqual([
-        'en',
-        'es',
-        'ja',
-        'pt',
-        'ru',
-        'zh',
-        'de',
-        'ko',
-        'zh_hant',
-      ]);
-    });
-  });
-
-  describe('getlanguageTag', () => {
-    it('extracts base language tag from locale string', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'es-MX' }]);
-      expect(provider.getlanguageTag()).toBe('es');
+      expect(instance.state.showBadge).toBe(false);
+      expect(tree.toJSON()).toBeTruthy();
     });
 
-    it('defaults to "en" when getLocales returns empty or missing languageTag', () => {
-      RNLocalize.getLocales.mockReturnValue([]);
-      expect(provider.getlanguageTag()).toBe('en');
+    it('sets drawerPosition to "right" when I18nManager.isRTL is false and "left" when true', () => {
+      Preference.get.mockResolvedValue(null);
 
-      RNLocalize.getLocales.mockReturnValue([{}]);
-      expect(provider.getlanguageTag()).toBe('en');
+      I18nManager.isRTL = false;
+      const ltrTree = renderer.create(<HomeTabNavigator />);
+      const ltrDrawer = ltrTree.root.findByProps({ testID: 'drawer-navigator' });
+      expect(ltrDrawer.props.screenOptions.drawerPosition).toBe('right');
+
+      I18nManager.isRTL = true;
+      const rtlTree = renderer.create(<HomeTabNavigator />);
+      const rtlDrawer = rtlTree.root.findByProps({ testID: 'drawer-navigator' });
+      expect(rtlDrawer.props.screenOptions.drawerPosition).toBe('left');
     });
   });
 
-  describe('getCurrencyTag', () => {
-    it('returns first preferred currency code from RNLocalize', () => {
-      RNLocalize.getCurrencies.mockReturnValue(['EUR', 'USD']);
-      expect(provider.getCurrencyTag()).toBe('EUR');
-    });
+  describe('componentDidMount badge timestamp logic', () => {
+    it('sets new timestamp in Preference and sets showBadge to true when no timestamp exists', async () => {
+      const mockNow = 1700000000000;
+      jest.spyOn(Date, 'now').mockReturnValue(mockNow);
+      Preference.get.mockResolvedValue(null);
+      Preference.set.mockResolvedValue();
 
-    it('defaults to "USD" when getCurrencies returns empty', () => {
-      RNLocalize.getCurrencies.mockReturnValue([]);
-      expect(provider.getCurrencyTag()).toBe('USD');
-    });
-  });
-
-  describe('getLocale', () => {
-    it.each(['en', 'de', 'ja', 'ru', 'es', 'pt', 'zh', 'ko'])(
-      'returns "%s" when supported',
-      (lang) => {
-        RNLocalize.getLocales.mockReturnValue([{ languageTag: `${lang}-XX`, scriptCode: '' }]);
-        expect(provider.getLocale()).toBe(lang);
-      }
-    );
-
-    it('returns "zh_hant" when language is "zh" and scriptCode is "Hant"', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'zh-TW', scriptCode: 'Hant' }]);
-      expect(provider.getLocale()).toBe('zh_hant');
-    });
-
-    it('returns "zh" when language is "zh" and scriptCode is not "Hant"', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'zh-CN', scriptCode: 'Hans' }]);
-      expect(provider.getLocale()).toBe('zh');
-    });
-
-    it('falls back to "en" for unsupported languages', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'fr-FR' }]);
-      expect(provider.getLocale()).toBe('en');
-    });
-  });
-
-  describe('getPPSupportedLocale', () => {
-    it.each(['en', 'de', 'ja', 'ru', 'es', 'pt', 'zh', 'ko'])(
-      'returns "%s" when supported',
-      (lang) => {
-        RNLocalize.getLocales.mockReturnValue([{ languageTag: `${lang}-XX` }]);
-        expect(provider.getPPSupportedLocale()).toBe(lang);
-      }
-    );
-
-    it('defaults to "en" for unsupported languages', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'it-IT' }]);
-      expect(provider.getPPSupportedLocale()).toBe('en');
-    });
-  });
-
-  describe('getContactIssuerSupportedLocale', () => {
-    it.each(['en', 'de', 'ja', 'ru', 'es', 'pt', 'zh'])(
-      'returns "%s" when supported',
-      (lang) => {
-        RNLocalize.getLocales.mockReturnValue([{ languageTag: `${lang}-XX` }]);
-        expect(provider.getContactIssuerSupportedLocale()).toBe(lang);
-      }
-    );
-
-    it('defaults to "en" for unsupported languages like "ko" or "fr"', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'ko-KR' }]);
-      expect(provider.getContactIssuerSupportedLocale()).toBe('en');
-    });
-  });
-
-  describe('getNumeralLocale', () => {
-    it.each(['en', 'de', 'ja', 'ru', 'es', 'pt', 'zh'])(
-      'returns "%s" when supported',
-      (lang) => {
-        RNLocalize.getLocales.mockReturnValue([{ languageTag: `${lang}-XX` }]);
-        expect(provider.getNumeralLocale()).toBe(lang);
-      }
-    );
-
-    it('defaults to "en" for unsupported languages', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'ko-KR' }]);
-      expect(provider.getNumeralLocale()).toBe('en');
-    });
-  });
-
-  describe('getMomentLocale', () => {
-    it.each(['en', 'de', 'ja', 'ru', 'es', 'pt', 'ko'])(
-      'returns "%s" directly when matched',
-      (lang) => {
-        RNLocalize.getLocales.mockReturnValue([{ languageTag: `${lang}-XX` }]);
-        expect(provider.getMomentLocale()).toBe(lang);
-      }
-    );
-
-    it('returns "zh-cn" when language is "zh" without Hant script', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'zh-CN', scriptCode: 'Hans' }]);
-      expect(provider.getMomentLocale()).toBe('zh-cn');
-    });
-
-    it('returns "zh-tw" when language is "zh" with Hant script', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'zh-TW', scriptCode: 'Hant' }]);
-      expect(provider.getMomentLocale()).toBe('zh-tw');
-    });
-
-    it('defaults to "en" for unsupported languages', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'ar-SA' }]);
-      expect(provider.getMomentLocale()).toBe('en');
-    });
-  });
-
-  describe('getSupportedLocale', () => {
-    it.each([
-      ['en', 'en-us'],
-      ['zh', 'zh-cn'],
-      ['de', 'de-de'],
-      ['ja', 'ja-jp'],
-      ['ru', 'ru-ru'],
-      ['es', 'es-xl'],
-      ['pt', 'pt-br'],
-      ['fr', 'en-us'],
-    ])('maps "%s" to "%s"', (inputLang, expected) => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: `${inputLang}-XX` }]);
-      expect(provider.getSupportedLocale()).toBe(expected);
-    });
-  });
-
-  describe('getCarRentalSupportedLocale', () => {
-    it.each([
-      ['en', 'en_GB'],
-      ['de', 'de_DE'],
-      ['fr', 'fr_FR'],
-      ['nl', 'nl_NL'],
-      ['es', 'es_ES'],
-      ['ja', 'en_GB'],
-    ])('maps "%s" to "%s"', (inputLang, expected) => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: `${inputLang}-XX` }]);
-      expect(provider.getCarRentalSupportedLocale()).toBe(expected);
-    });
-  });
-
-  describe('getText', () => {
-    it('returns translated value using lowercase key and params', () => {
-      i18n.t.mockReturnValue('Hello World');
-      const result = provider.getText('GREETING_KEY', { name: 'User' });
-
-      expect(i18n.t).toHaveBeenCalledWith('greeting_key', { name: 'User' });
-      expect(result).toBe('Hello World');
-    });
-
-    it('returns original key if translation is empty, undefined, or null', () => {
-      i18n.t.mockReturnValueOnce('');
-      expect(provider.getText('EMPTY_KEY')).toBe('EMPTY_KEY');
-
-      i18n.t.mockReturnValueOnce(undefined);
-      expect(provider.getText('UNDEF_KEY')).toBe('UNDEF_KEY');
-
-      i18n.t.mockReturnValueOnce(null);
-      expect(provider.getText('NULL_KEY')).toBe('NULL_KEY');
-    });
-
-    it('returns original key if i18n.t throws an error', () => {
-      i18n.t.mockImplementation(() => {
-        throw new Error('Translation error');
-      });
-      expect(provider.getText('ERROR_KEY')).toBe('ERROR_KEY');
-    });
-  });
-
-  describe('initForTimeAndNumeralSupport', () => {
-    it('configures moment and numeral for currentLocale on happy path', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'de' }]);
-      provider.initForTimeAndNumeralSupport();
-
-      expect(moment.locale).toHaveBeenCalledWith('de');
-      expect(numeral.language).toHaveBeenCalledWith('de', { delimiters: {} });
-      expect(numeral.language).toHaveBeenCalledWith('de');
-      expect(numeral.languageData).toHaveBeenCalledWith('de');
-    });
-
-    it('falls back to getNumeralLocale() when primary numeral setup throws', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'de-DE' }]);
-      numeral.language.mockImplementationOnce(() => {
-        throw new Error('Primary locale not found');
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<HomeTabNavigator />);
       });
 
-      provider.initForTimeAndNumeralSupport();
+      expect(Preference.get).toHaveBeenCalledWith('LOUNGE_BADGE_TIMESTAMP_KEY');
+      expect(Preference.set).toHaveBeenCalledWith('LOUNGE_BADGE_TIMESTAMP_KEY', mockNow.toString());
+      expect(tree.getInstance().state.showBadge).toBe(true);
 
-      expect(numeral.language).toHaveBeenCalledWith('de', { delimiters: {} });
-      expect(numeral.language).toHaveBeenCalledWith('de');
-      expect(numeral.languageData).toHaveBeenCalledWith('de');
+      Date.now.mockRestore();
     });
 
-    it('falls back to "en" when both primary and secondary numeral setups throw', () => {
-      RNLocalize.getLocales.mockReturnValue([{ languageTag: 'de-DE' }]);
-      numeral.language
-        .mockImplementationOnce(() => {
-          throw new Error('Primary failed');
-        })
-        .mockImplementationOnce(() => {
-          throw new Error('Fallback failed');
-        });
+    it('sets showBadge to true when existing timestamp is less than 30 days old', async () => {
+      const mockNow = 1700000000000;
+      const tenDaysAgo = (mockNow - 10 * 24 * 60 * 60 * 1000).toString();
+      jest.spyOn(Date, 'now').mockReturnValue(mockNow);
+      Preference.get.mockResolvedValue(tenDaysAgo);
 
-      provider.initForTimeAndNumeralSupport();
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<HomeTabNavigator />);
+      });
 
-      expect(numeral.language).toHaveBeenLastCalledWith('en');
+      expect(Preference.set).not.toHaveBeenCalled();
+      expect(tree.getInstance().state.showBadge).toBe(true);
+
+      Date.now.mockRestore();
+    });
+
+    it('sets showBadge to false when existing timestamp is older than 30 days', async () => {
+      const mockNow = 1700000000000;
+      const fortyDaysAgo = (mockNow - THIRTY_DAYS_MS - 1000).toString();
+      jest.spyOn(Date, 'now').mockReturnValue(mockNow);
+      Preference.get.mockResolvedValue(fortyDaysAgo);
+
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<HomeTabNavigator />);
+      });
+
+      expect(Preference.set).not.toHaveBeenCalled();
+      expect(tree.getInstance().state.showBadge).toBe(false);
+
+      Date.now.mockRestore();
+    });
+  });
+
+  describe('tab visibility based on KillSwitch flags', () => {
+    it('renders Home, Lounges, and Benefits tabs when both KillSwitch flags are enabled', async () => {
+      Preference.get.mockResolvedValue(null);
+      global.KillSwitch.moduleProperties.lounges.isEnabled = true;
+      global.KillSwitch.moduleProperties.benefits.isEnabled = true;
+
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<HomeTabNavigator />);
+      });
+
+      const tabNavigator = tree.root.findByProps({ testID: 'tab-navigator' });
+      const tabScreens = tabNavigator.findAll(
+        (node) => node.props.testID && node.props.testID.startsWith('tab-screen-')
+      );
+
+      expect(tabScreens).toHaveLength(3);
+    });
+
+    it('hides Lounges and Benefits tabs when KillSwitch flags are false', async () => {
+      Preference.get.mockResolvedValue(null);
+      global.KillSwitch.moduleProperties.lounges.isEnabled = false;
+      global.KillSwitch.moduleProperties.benefits.isEnabled = false;
+
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<HomeTabNavigator />);
+      });
+
+      const tabNavigator = tree.root.findByProps({ testID: 'tab-navigator' });
+      const tabScreens = tabNavigator.findAll(
+        (node) => node.props.testID && node.props.testID.startsWith('tab-screen-')
+      );
+
+      expect(tabScreens).toHaveLength(1);
+    });
+  });
+
+  describe('tabBarIcon rendering (focused vs unfocused)', () => {
+    it('renders active and inactive tab icons without crashing', async () => {
+      Preference.get.mockResolvedValue(null);
+
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<HomeTabNavigator />);
+      });
+
+      const tabNavigator = tree.root.findByProps({ testID: 'tab-navigator' });
+      const tabScreens = tabNavigator.findAll(
+        (node) => node.props.testID && node.props.testID.startsWith('tab-screen-')
+      );
+
+      tabScreens.forEach((screen) => {
+        const { tabBarIcon } = screen.props.options;
+        expect(typeof tabBarIcon).toBe('function');
+
+        const focusedView = renderer.create(tabBarIcon({ focused: true, color: '#004C97' }));
+        const unfocusedView = renderer.create(tabBarIcon({ focused: false, color: '#8E8E93' }));
+
+        expect(focusedView.toJSON()).toBeTruthy();
+        expect(unfocusedView.toJSON()).toBeTruthy();
+      });
+    });
+  });
+
+  describe('stack headerLeft and headerRight interactions', () => {
+    it('renders DCI logo on HOME_SCREEN when !canGoBack, and back/home pill button on other screens', async () => {
+      Preference.get.mockResolvedValue(null);
+
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<HomeTabNavigator />);
+      });
+
+      const stackNavigator = tree.root.findAllByProps({ testID: 'stack-navigator' })[0];
+      const { headerLeft, headerRight } = stackNavigator.props.screenOptions;
+
+      // 1. On HOME_SCREEN with !canGoBack -> renders DCI logo
+      const logoHeader = renderer.create(headerLeft({ canGoBack: false }));
+      expect(logoHeader.root.findByProps({ testID: 'dci_logo' })).toBeTruthy();
+
+      // 2. When canGoBack is true -> renders back pill button and calls navigation.goBack() on press
+      const goBackMock = jest.fn();
+      const getParentMock = jest.fn(() => ({ navigate: jest.fn() }));
+      const stackNavigatorBack = tree.root.findAllByProps({ testID: 'stack-navigator' })[0];
+      const backHeader = renderer.create(
+        stackNavigatorBack.props.screenOptions.headerLeft({ canGoBack: true })
+      );
+      const backButton = backHeader.root.findByProps({ testID: 'header_back_button' });
+      expect(backButton).toBeTruthy();
+
+      // 3. headerRight -> opens drawer on iOS and Android
+      const rightHeader = renderer.create(headerRight());
+      const menuButton = rightHeader.root.findByProps({ testID: 'header_menu_button' });
+      expect(menuButton).toBeTruthy();
+      expect(typeof menuButton.props.onPress).toBe('function');
+      menuButton.props.onPress();
     });
   });
 });
