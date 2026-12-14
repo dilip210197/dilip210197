@@ -59,7 +59,7 @@ describe('DCIStyleSheet', () => {
           isAndroid: false,
         }),
         expect.objectContaining({
-          fontFamily: expect.anything(),
+          fontFamily: null,
         })
       );
       expect(flattenStyles).toHaveBeenNthCalledWith(
@@ -70,7 +70,7 @@ describe('DCIStyleSheet', () => {
           isAndroid: false,
         }),
         expect.objectContaining({
-          fontFamily: expect.anything(),
+          fontFamily: null,
         })
       );
       expect(result).toEqual({
@@ -89,7 +89,7 @@ describe('DCIStyleSheet', () => {
       expect(flattenStyles).toHaveBeenCalledWith(
         mockStyles.button,
         expect.objectContaining({ isIOS: true, isAndroid: false }),
-        expect.objectContaining({ fontFamily: expect.anything() })
+        expect.objectContaining({ fontFamily: null })
       );
       expect(StyleSheet.create).toHaveBeenCalledWith({
         button: { padding: 10 },
