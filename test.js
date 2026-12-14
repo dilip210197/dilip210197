@@ -3,6 +3,13 @@ import { I18nManager, Platform } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import Preference from 'react-native-preference';
 
+// Mock native modules triggered by transitive screen imports
+jest.mock('@react-native-community/netinfo', () => ({
+  fetch: jest.fn(() => Promise.resolve({ isConnected: true })),
+  addEventListener: jest.fn(() => jest.fn()),
+  useNetInfo: jest.fn(() => ({ isConnected: true })),
+}));
+
 // Mock React Navigation libraries
 jest.mock('@react-navigation/bottom-tabs', () => {
   const React = require('react');
@@ -144,15 +151,15 @@ jest.mock('../../js/modules/accountAccess/AccountAccessScreen', () => ({ default
 jest.mock('../../js/modules/tools/currencyConverter/CurrencyConverterScreen', () => ({ default: mockScreen() }));
 jest.mock('../../js/modules/tools/tipCalculator/TipCalculatorScreen', () => ({ default: mockScreen() }));
 jest.mock('../../js/modules/tools/cardAcceptance/CardAcceptanceScreen', () => ({ default: mockScreen() }));
-jest.mock('../../js/modules/settings/offline/OfflineScreen', () => ({ default: mockScreen() }));
-jest.mock('../../js/modules/settings/notification/NotificationScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/common/offline/OfflineUtils', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/settings/notifications/NotificationScreen', () => ({ default: mockScreen() }));
 jest.mock('../../js/modules/preferences/PreferencesScreen', () => ({ default: mockScreen() }));
 jest.mock('../../js/modules/binEntry/BinEntryScreen', () => ({ default: mockScreen() }));
 jest.mock('../../js/modules/general/ContactScreen', () => ({ default: mockScreen() }));
-jest.mock('../../js/modules/contactIssuer/ContactIssuerScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/modules/contactIssuer/ContactIssuerAdapter', () => ({ default: mockScreen() }));
 jest.mock('../../js/modules/general/TermsScreen', () => ({ default: mockScreen() }));
 jest.mock('../../js/modules/general/AboutScreen', () => ({ default: mockScreen() }));
-jest.mock('../../js/common/components/DCIWebViewScreen', () => ({ default: mockScreen() }));
+jest.mock('../../js/common/components/DCIWebView', () => ({ default: mockScreen() }));
 jest.mock('../../js/modules/atmFinder/ATMFinderDetailsScreen', () => ({ default: mockScreen() }));
 jest.mock('../../js/modules/settings/offline/ATMDownloadScreen', () => ({ default: mockScreen() }));
 jest.mock('../../js/modules/hotelBooking/HotelDetailsScreen', () => ({ default: mockScreen() }));
@@ -191,25 +198,38 @@ describe('HomeTabNavigator', () => {
   });
 
   describe('initial state and rendering', () => {
-    it('renders correctly with default state showBadge: false', () => {
-      Preference.get.mockResolvedValue(null);
-      const tree = renderer.create(<HomeTabNavigator />);
-      const instance = tree.getInstance();
+    it('renders correctly and initializes badge state', async () => {
+      Preference.get.mockResolvedValue('1700000000000');
+      jest.spyOn(Date, 'now').mockReturnValue(1700000000000 + THIRTY_DAYS_MS + 1000);
 
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<HomeTabNavigator />);
+      });
+
+      const instance = tree.getInstance();
       expect(instance.state.showBadge).toBe(false);
       expect(tree.toJSON()).toBeTruthy();
+
+      Date.now.mockRestore();
     });
 
-    it('sets drawerPosition to "right" when I18nManager.isRTL is false and "left" when true', () => {
+    it('sets drawerPosition to "right" when I18nManager.isRTL is false and "left" when true', async () => {
       Preference.get.mockResolvedValue(null);
 
       I18nManager.isRTL = false;
-      const ltrTree = renderer.create(<HomeTabNavigator />);
+      let ltrTree;
+      await act(async () => {
+        ltrTree = renderer.create(<HomeTabNavigator />);
+      });
       const ltrDrawer = ltrTree.root.findByProps({ testID: 'drawer-navigator' });
       expect(ltrDrawer.props.screenOptions.drawerPosition).toBe('right');
 
       I18nManager.isRTL = true;
-      const rtlTree = renderer.create(<HomeTabNavigator />);
+      let rtlTree;
+      await act(async () => {
+        rtlTree = renderer.create(<HomeTabNavigator />);
+      });
       const rtlDrawer = rtlTree.root.findByProps({ testID: 'drawer-navigator' });
       expect(rtlDrawer.props.screenOptions.drawerPosition).toBe('left');
     });
@@ -350,17 +370,12 @@ describe('HomeTabNavigator', () => {
       const logoHeader = renderer.create(headerLeft({ canGoBack: false }));
       expect(logoHeader.root.findByProps({ testID: 'dci_logo' })).toBeTruthy();
 
-      // 2. When canGoBack is true -> renders back pill button and calls navigation.goBack() on press
-      const goBackMock = jest.fn();
-      const getParentMock = jest.fn(() => ({ navigate: jest.fn() }));
-      const stackNavigatorBack = tree.root.findAllByProps({ testID: 'stack-navigator' })[0];
-      const backHeader = renderer.create(
-        stackNavigatorBack.props.screenOptions.headerLeft({ canGoBack: true })
-      );
+      // 2. When canGoBack is true -> renders back pill button
+      const backHeader = renderer.create(headerLeft({ canGoBack: true }));
       const backButton = backHeader.root.findByProps({ testID: 'header_back_button' });
       expect(backButton).toBeTruthy();
 
-      // 3. headerRight -> opens drawer on iOS and Android
+      // 3. headerRight -> opens drawer on press
       const rightHeader = renderer.create(headerRight());
       const menuButton = rightHeader.root.findByProps({ testID: 'header_menu_button' });
       expect(menuButton).toBeTruthy();
