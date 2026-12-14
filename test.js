@@ -1,6 +1,4 @@
 import { StyleSheet, Platform } from 'react-native';
-import { flattenStyles } from './DCIStyleSheetHelper';
-import { getTheme } from '../styles/theme';
 
 // Mock dependencies
 jest.mock('react-native', () => ({
@@ -12,11 +10,11 @@ jest.mock('react-native', () => ({
   },
 }));
 
-jest.mock('./DCIStyleSheetHelper', () => ({
+jest.mock('../../js/common/styles/DCIStyleSheetHelper', () => ({
   flattenStyles: jest.fn((style) => style),
 }));
 
-jest.mock('../styles/theme', () => ({
+jest.mock('../../js/common/styles/theme', () => ({
   getTheme: jest.fn(() => ({
     FONT_FAMILY: 'CustomFont-Regular',
   })),
@@ -30,11 +28,13 @@ describe('DCIStyleSheet', () => {
   describe('when Platform.OS is "ios"', () => {
     let DCIStyleSheet;
     let getPlatformStyles;
+    let flattenStyles;
 
     beforeEach(() => {
       jest.isolateModules(() => {
         Platform.OS = 'ios';
-        const module = require('./DCIStyleSheet');
+        flattenStyles = require('../../js/common/styles/DCIStyleSheetHelper').flattenStyles;
+        const module = require('../../js/common/styles/DCIStyleSheet');
         DCIStyleSheet = module.default;
         getPlatformStyles = module.getPlatformStyles;
       });
@@ -57,6 +57,9 @@ describe('DCIStyleSheet', () => {
         expect.objectContaining({
           isIOS: true,
           isAndroid: false,
+        }),
+        expect.objectContaining({
+          fontFamily: expect.anything(),
         })
       );
       expect(flattenStyles).toHaveBeenNthCalledWith(
@@ -65,6 +68,9 @@ describe('DCIStyleSheet', () => {
         expect.objectContaining({
           isIOS: true,
           isAndroid: false,
+        }),
+        expect.objectContaining({
+          fontFamily: expect.anything(),
         })
       );
       expect(result).toEqual({
@@ -82,7 +88,8 @@ describe('DCIStyleSheet', () => {
 
       expect(flattenStyles).toHaveBeenCalledWith(
         mockStyles.button,
-        expect.objectContaining({ isIOS: true, isAndroid: false })
+        expect.objectContaining({ isIOS: true, isAndroid: false }),
+        expect.objectContaining({ fontFamily: expect.anything() })
       );
       expect(StyleSheet.create).toHaveBeenCalledWith({
         button: { padding: 10 },
@@ -94,14 +101,14 @@ describe('DCIStyleSheet', () => {
   });
 
   describe('when Platform.OS is "android"', () => {
-    let DCIStyleSheet;
     let getPlatformStyles;
+    let flattenStyles;
 
     beforeEach(() => {
       jest.isolateModules(() => {
         Platform.OS = 'android';
-        const module = require('./DCIStyleSheet');
-        DCIStyleSheet = module.default;
+        flattenStyles = require('../../js/common/styles/DCIStyleSheetHelper').flattenStyles;
+        const module = require('../../js/common/styles/DCIStyleSheet');
         getPlatformStyles = module.getPlatformStyles;
       });
     });
@@ -118,6 +125,9 @@ describe('DCIStyleSheet', () => {
         expect.objectContaining({
           isIOS: false,
           isAndroid: true,
+        }),
+        expect.objectContaining({
+          fontFamily: null,
         })
       );
     });
@@ -125,12 +135,15 @@ describe('DCIStyleSheet', () => {
 
   describe('edge cases', () => {
     it('should handle an empty styles object gracefully', () => {
-      const DCIStyleSheet = require('./DCIStyleSheet').default;
-      const result = DCIStyleSheet.create({});
+      jest.isolateModules(() => {
+        const flattenStyles = require('../../js/common/styles/DCIStyleSheetHelper').flattenStyles;
+        const DCIStyleSheet = require('../../js/common/styles/DCIStyleSheet').default;
+        const result = DCIStyleSheet.create({});
 
-      expect(flattenStyles).not.toHaveBeenCalled();
-      expect(StyleSheet.create).toHaveBeenCalledWith({});
-      expect(result).toEqual({});
+        expect(flattenStyles).not.toHaveBeenCalled();
+        expect(StyleSheet.create).toHaveBeenCalledWith({});
+        expect(result).toEqual({});
+      });
     });
   });
 });
