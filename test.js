@@ -1,4 +1,6 @@
-jest.mock('../../js/common/nativeHook/LocationSettings', () => ({
-  checkLocationSettings: jest.fn(),
-  openLocationSettings: jest.fn(),
+jest.mock('react-redux', () => ({
+  Provider: ({ children }) => children,
+  connect: () => (Component) => Component,
+  useSelector: jest.fn(),
+  useDispatch: () => jest.fn(),
 }));
