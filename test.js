@@ -17,6 +17,7 @@ global.ThemeConfiguration = {
 
 // Mock child components & utilities
 jest.mock('react-redux', () => ({
+  __esModule: true,
   connect: () => (Component) => Component,
 }));
 
@@ -39,7 +40,6 @@ jest.mock('../../js/common/components/OfflineErrorMessage', () => 'OfflineErrorM
 jest.mock('../../js/common/global/ErrorComponent', () => 'ErrorComponent');
 jest.mock('../../js/common/components/DCIActivityIndicator', () => 'ActivityIndicator');
 
-// Note: CurrencyConverter imports 'Theameable' from '../../../common/components/Themeable'
 jest.mock('../../js/common/components/Themeable', () => {
   const React = require('react');
   const { View } = require('react-native');
@@ -78,6 +78,7 @@ jest.mock('../../js/common/analytics/analyticsTracking', () => ({
 }));
 
 jest.mock('../../js/common/analytics/trackingConstants', () => ({
+  __esModule: true,
   ANALYTICS_CURRENCY_CONVERTER: 'ANALYTICS_CURRENCY_CONVERTER',
   default: {
     CURRENCY_CONVERTOR_SCREEN: 'CURRENCY_CONVERTOR_SCREEN',
@@ -87,7 +88,7 @@ jest.mock('../../js/common/analytics/trackingConstants', () => ({
   },
 }));
 
-const CurrencyConverterModule = jest.requireActual('../modules/tools/currencyConverter/CurrencyConverter');
+const CurrencyConverterModule = require('../modules/tools/currencyConverter/CurrencyConverter');
 const CurrencyConverter = CurrencyConverterModule.default || CurrencyConverterModule;
 
 describe('CurrencyConverter', () => {
@@ -138,7 +139,10 @@ describe('CurrencyConverter', () => {
 
   describe('lifecycle, initialization & analytics', () => {
     it('fetches all currencies and tracks screen on mount without tracking empty selection', () => {
-      const tree = renderer.create(<CurrencyConverter {...defaultProps} />);
+      let tree;
+      act(() => {
+        tree = renderer.create(<CurrencyConverter {...defaultProps} />);
+      });
       const instance = tree.getInstance();
 
       expect(instance.state.fromCurrencyValue).toBe('0');
@@ -158,7 +162,9 @@ describe('CurrencyConverter', () => {
         },
       };
 
-      renderer.create(<CurrencyConverter {...propsWithSelected} />);
+      act(() => {
+        renderer.create(<CurrencyConverter {...propsWithSelected} />);
+      });
 
       expect(_trackEventWithDetails).toHaveBeenCalledWith(
         'ANALYTICS_CURRENCY_CONVERTER',
@@ -173,7 +179,10 @@ describe('CurrencyConverter', () => {
 
   describe('helper methods & currency conversion logic', () => {
     it('resolves currency symbols case-insensitively and returns empty string for invalid/unknown codes', () => {
-      const tree = renderer.create(<CurrencyConverter {...defaultProps} />);
+      let tree;
+      act(() => {
+        tree = renderer.create(<CurrencyConverter {...defaultProps} />);
+      });
       const instance = tree.getInstance();
 
       expect(instance._getSymbolFromCurrency('usd')).toBe('$');
@@ -186,25 +195,30 @@ describe('CurrencyConverter', () => {
       const propsWithSelected = {
         ...defaultProps,
         selectedCurrency: {
-          fromCurrencyItem: usdCurrency, // rate: 1.0
-          toCurrencyItem: eurCurrency,   // rate: 0.85
+          fromCurrencyItem: usdCurrency,
+          toCurrencyItem: eurCurrency,
         },
       };
 
-      const tree = renderer.create(<CurrencyConverter {...propsWithSelected} />);
+      let tree;
+      act(() => {
+        tree = renderer.create(<CurrencyConverter {...propsWithSelected} />);
+      });
       const instance = tree.getInstance();
 
       act(() => {
         instance._onAmountChange('85');
       });
 
-      // (1.0 * 85) / 0.85 = 100
       expect(instance.state.fromCurrencyValue).toBe('85');
       expect(instance.state.toConvertedValue).toBe('100');
     });
 
     it('does not update toConvertedValue if either currency item is empty', () => {
-      const tree = renderer.create(<CurrencyConverter {...defaultProps} />);
+      let tree;
+      act(() => {
+        tree = renderer.create(<CurrencyConverter {...defaultProps} />);
+      });
       const instance = tree.getInstance();
 
       act(() => {
@@ -216,7 +230,10 @@ describe('CurrencyConverter', () => {
     });
 
     it('formats _updateTextField for empty and populated CurrencyItem objects', () => {
-      const tree = renderer.create(<CurrencyConverter {...defaultProps} />);
+      let tree;
+      act(() => {
+        tree = renderer.create(<CurrencyConverter {...defaultProps} />);
+      });
       const instance = tree.getInstance();
 
       expect(instance._updateTextField({})).toBe('select_currency');
@@ -226,7 +243,10 @@ describe('CurrencyConverter', () => {
 
   describe('modal interactions & currency item selection', () => {
     it('opens modal with selectedField "From" or "To" and toggles it closed', () => {
-      const tree = renderer.create(<CurrencyConverter {...defaultProps} />);
+      let tree;
+      act(() => {
+        tree = renderer.create(<CurrencyConverter {...defaultProps} />);
+      });
       const instance = tree.getInstance();
 
       act(() => {
@@ -256,10 +276,12 @@ describe('CurrencyConverter', () => {
         },
       };
 
-      const tree = renderer.create(<CurrencyConverter {...propsWithSelected} />);
+      let tree;
+      act(() => {
+        tree = renderer.create(<CurrencyConverter {...propsWithSelected} />);
+      });
       const instance = tree.getInstance();
 
-      // Select "From" currency
       act(() => {
         instance._loadCurrencyList(true);
         instance._onItemSelected(usdCurrency);
@@ -271,7 +293,6 @@ describe('CurrencyConverter', () => {
       });
       expect(mockCurrencyActions.saveRecentCurrencyList).toHaveBeenCalledWith(usdCurrency);
 
-      // Select "To" currency
       act(() => {
         instance._loadCurrencyList(false);
         instance._onItemSelected(eurCurrency);
@@ -288,38 +309,46 @@ describe('CurrencyConverter', () => {
   describe('conditional rendering states', () => {
     it('renders OfflineErrorMessage when offline and module toggle is disabled', () => {
       getOfflineToggleState.mockReturnValue(true);
-      const tree = renderer.create(
-        <CurrencyConverter {...defaultProps} connectionState={false} />
-      );
+      let tree;
+      act(() => {
+        tree = renderer.create(<CurrencyConverter {...defaultProps} connectionState={false} />);
+      });
 
       expect(tree.root.findAllByType('OfflineErrorMessage')).toHaveLength(1);
     });
 
     it('renders ActivityIndicator when isLoading is true', () => {
-      const tree = renderer.create(
-        <CurrencyConverter {...defaultProps} isLoading={true} />
-      );
+      let tree;
+      act(() => {
+        tree = renderer.create(<CurrencyConverter {...defaultProps} isLoading={true} />);
+      });
 
       expect(tree.root.findAllByType('ActivityIndicator')).toHaveLength(1);
     });
 
     it('renders OfflineErrorMessage when isFail is true and offline data is unavailable', () => {
-      const tree = renderer.create(
-        <CurrencyConverter
-          {...defaultProps}
-          isFail={true}
-          currencies={undefined}
-          connectionState={false}
-        />
-      );
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <CurrencyConverter
+            {...defaultProps}
+            isFail={true}
+            currencies={undefined}
+            connectionState={false}
+          />
+        );
+      });
 
       expect(tree.root.findAllByType('OfflineErrorMessage')).toHaveLength(1);
     });
 
     it('renders ErrorComponent when isFail is true while online and retries on press', () => {
-      const tree = renderer.create(
-        <CurrencyConverter {...defaultProps} isFail={true} connectionState={true} />
-      );
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <CurrencyConverter {...defaultProps} isFail={true} connectionState={true} />
+        );
+      });
 
       const errorComp = tree.root.findByType('ErrorComponent');
       expect(errorComp).toBeTruthy();
@@ -342,7 +371,10 @@ describe('CurrencyConverter', () => {
         },
       };
 
-      const tree = renderer.create(<CurrencyConverter {...propsWithSelected} />);
+      let tree;
+      act(() => {
+        tree = renderer.create(<CurrencyConverter {...propsWithSelected} />);
+      });
 
       expect(tree.root.findAllByType('CurrencyTextInput')).toHaveLength(1);
       expect(tree.root.findAllByType('CommonHeader')).toHaveLength(0);
