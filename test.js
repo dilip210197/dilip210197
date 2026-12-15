@@ -11,10 +11,25 @@ global.LanguageProvider = {
   getText: jest.fn((key) => key),
 };
 
-global.ThemeConfiguration = {
-  ...(global.ThemeConfiguration || {}),
-  navigatorFullscreenStyle: { topBar: { visible: false } },
-};
+// Mock SectionList directly at its React Native internal path so all 6 sections render synchronously
+jest.mock('react-native/Libraries/Lists/SectionList', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return ({ sections = [], renderItem, renderSectionHeader, keyExtractor, ...props }) => (
+    <View testID="mock-section-list" {...props}>
+      {sections.map((section, sIdx) => (
+        <View key={`section-${sIdx}`}>
+          {renderSectionHeader && renderSectionHeader({ section })}
+          {(section.data || []).map((item, iIdx) => (
+            <View key={keyExtractor ? keyExtractor(item, iIdx) : `item-${iIdx}`}>
+              {renderItem && renderItem({ item, index: iIdx, section })}
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+});
 
 // Mock external & native modules
 jest.mock('@react-native-community/netinfo', () => ({
@@ -81,14 +96,8 @@ describe('AboutScreen', () => {
   };
 
   beforeEach(() => {
-    jest.useFakeTimers();
     jest.clearAllMocks();
     devConfig.useRedesign = false;
-
-    global.ThemeConfiguration = {
-      ...(global.ThemeConfiguration || {}),
-      navigatorFullscreenStyle: { topBar: { visible: false } },
-    };
 
     unsubscribeMock = jest.fn();
     NetInfo.addEventListener.mockImplementation((cb) => {
@@ -106,17 +115,10 @@ describe('AboutScreen', () => {
     DeviceInfo.isLocationEnabled.mockResolvedValue(true);
   });
 
-  afterEach(() => {
-    act(() => {
-      jest.runOnlyPendingTimers();
-    });
-    jest.useRealTimers();
-  });
-
   describe('static options & initial state', () => {
     it('returns ThemeConfiguration.navigatorFullscreenStyle from static options', () => {
       if (AboutScreen.options) {
-        expect(AboutScreen.options({})).toEqual({ topBar: { visible: false } });
+        expect(AboutScreen.options({})).toBe(ThemeConfiguration.navigatorFullscreenStyle);
       }
     });
 
@@ -247,9 +249,6 @@ describe('AboutScreen', () => {
       await act(async () => {
         tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
       });
-      act(() => {
-        jest.runAllTimers();
-      });
 
       expect(tree.root.findByProps({ testID: 'Text_Device_App_Version' }).props.children).toBe('5.2.0');
       expect(tree.root.findByProps({ testID: 'Text_Device_OS_Name' }).props.children).toBe('iOS');
@@ -267,9 +266,6 @@ describe('AboutScreen', () => {
       await act(async () => {
         tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
       });
-      act(() => {
-        jest.runAllTimers();
-      });
 
       expect(tree.root.findByProps({ testID: 'Text_Device_Location_Service' }).props.children).toBe('off');
       expect(tree.root.findAllByType('GradientImage').length).toBeGreaterThan(0);
@@ -281,9 +277,6 @@ describe('AboutScreen', () => {
       let tree;
       await act(async () => {
         tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
-      });
-      act(() => {
-        jest.runAllTimers();
       });
 
       expect(tree.root.findAllByType('GradientImage')).toHaveLength(0);
