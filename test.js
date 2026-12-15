@@ -6,16 +6,20 @@ import DeviceInfo from 'react-native-device-info';
 import { _trackScreen } from '../../js/common/analytics/analyticsTracking';
 import devConfig from '../../js/common/config/devConfig';
 
-// Global mocks required before AboutScreen is evaluated
+// Global variables required by AboutScreen.js
 global.LanguageProvider = {
   getText: jest.fn((key) => key),
 };
 
-// Mock SectionList directly at its React Native internal path so all 6 sections render synchronously
+global.ThemeConfiguration = {
+  navigatorFullScreenStyle: { topBar: { visible: false } },
+};
+
+// Mock SectionList with __esModule interop so react-native resolves it as a valid component
 jest.mock('react-native/Libraries/Lists/SectionList', () => {
   const React = require('react');
   const { View } = require('react-native');
-  return ({ sections = [], renderItem, renderSectionHeader, keyExtractor, ...props }) => (
+  const MockSectionList = ({ sections = [], renderItem, renderSectionHeader, keyExtractor, ...props }) => (
     <View testID="mock-section-list" {...props}>
       {sections.map((section, sIdx) => (
         <View key={`section-${sIdx}`}>
@@ -29,6 +33,10 @@ jest.mock('react-native/Libraries/Lists/SectionList', () => {
       ))}
     </View>
   );
+  return {
+    __esModule: true,
+    default: MockSectionList,
+  };
 });
 
 // Mock external & native modules
@@ -99,6 +107,10 @@ describe('AboutScreen', () => {
     jest.clearAllMocks();
     devConfig.useRedesign = false;
 
+    global.ThemeConfiguration = {
+      navigatorFullScreenStyle: { topBar: { visible: false } },
+    };
+
     unsubscribeMock = jest.fn();
     NetInfo.addEventListener.mockImplementation((cb) => {
       netInfoListenerCallback = cb;
@@ -116,9 +128,9 @@ describe('AboutScreen', () => {
   });
 
   describe('static options & initial state', () => {
-    it('returns ThemeConfiguration.navigatorFullscreenStyle from static options', () => {
+    it('returns ThemeConfiguration.navigatorFullScreenStyle from static options', () => {
       if (AboutScreen.options) {
-        expect(AboutScreen.options({})).toBe(ThemeConfiguration.navigatorFullscreenStyle);
+        expect(AboutScreen.options({})).toEqual({ topBar: { visible: false } });
       }
     });
 
