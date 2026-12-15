@@ -1,4 +1,4 @@
-import { encryptDataWithCBCMode } from '../../js/common/utils/crypto';
+const { categoryCards, selectedCategory, selectedCategoryLounges } = this._getDerivedCategoryData();
 
 it('renders FlatList_Lounges and CommonHeader in normal loaded state', async () => {
       let tree;
@@ -6,6 +6,7 @@ it('renders FlatList_Lounges and CommonHeader in normal loaded state', async () 
         tree = renderer.create(<LoungesScreen {...defaultProps} />);
       });
 
-      expect(tree.root.findAllByType('LoungesCard').length).toBeGreaterThan(0);
+      const derived = tree.getInstance()._getDerivedCategoryData();
+      expect(derived.selectedCategoryLounges).toHaveLength(1);
       expect(tree.root.findAllByType('CommonHeader')).toHaveLength(1);
     });
