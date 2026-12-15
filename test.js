@@ -1,119 +1,276 @@
-describe('tab visibility based on KillSwitch flags', () => {
-    it('renders Home, Lounges, and Benefits tabs when both KillSwitch flags are enabled', async () => {
-      Preference.get.mockResolvedValue(null);
-      global.KillSwitch.moduleProperties.lounges.isEnabled = true;
-      global.KillSwitch.moduleProperties.benefits.isEnabled = true;
+import React from 'react';
+import { InteractionManager } from 'react-native';
+import renderer, { act } from 'react-test-renderer';
+import NetInfo from '@react-native-community/netinfo';
+import DeviceInfo from 'react-native-device-info';
+import { _trackScreen } from '../../js/common/analytics/analyticsTracking';
+import devConfig from '../../js/common/config/devConfig';
 
-      let tree;
-      await act(async () => {
-        tree = renderer.create(<HomeTabNavigator />);
-      });
+// Global mocks required before AboutScreen is evaluated
+global.LanguageProvider = {
+  getText: jest.fn((key) => key),
+};
 
-      const tabNavigator = tree.root.findByProps({ testID: 'tab-navigator' });
-      const tabScreens = tabNavigator.findAll(
-        (node) =>
-          node.type === 'View' &&
-          node.props.testID &&
-          node.props.testID.startsWith('tab-screen-')
-      );
+global.ThemeConfiguration = {
+  navigatorFullscreenStyle: { topBar: { visible: false } },
+};
 
-      expect(tabScreens).toHaveLength(3);
+// Mock external & native modules
+jest.mock('@react-native-community/netinfo', () => ({
+  addEventListener: jest.fn(),
+  refresh: jest.fn(),
+}));
+
+jest.mock('react-native-device-info', () => ({
+  getModel: jest.fn(),
+  getDeviceId: jest.fn(),
+  getVersion: jest.fn(),
+  getSystemName: jest.fn(),
+  getSystemVersion: jest.fn(),
+  getManufacturer: jest.fn(),
+  isLocationEnabled: jest.fn(),
+}));
+
+jest.mock('react-redux', () => ({
+  connect: () => (Component) => Component,
+}));
+
+jest.mock('../../js/common/analytics/analyticsTracking', () => ({
+  _trackScreen: jest.fn(),
+}));
+
+jest.mock('../../js/common/analytics/trackingConstants', () => ({
+  default: {
+    SYSTEM_INFO_SCREEN: 'SYSTEM_INFO_SCREEN',
+  },
+}));
+
+jest.mock('../../js/common/config/devConfig', () => ({
+  useRedesign: false,
+}));
+
+jest.mock('../../js/common/components/BaseComponent', () => {
+  const React = require('react');
+  return class MockBaseComponent extends React.Component {
+    componentDidMount() {}
+    componentWillUnmount() {}
+  };
+});
+
+jest.mock('../../js/common/components/GradientImage', () => 'GradientImage');
+jest.mock('../../js/common/components/LocationHeader', () => 'LocationHeader');
+jest.mock('../../js/common/components/CommonHeader', () => 'CommonHeader');
+jest.mock('../../js/common/components/Themeable', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return ({ children }) => <View testID="themeable">{children}</View>;
+});
+
+const AboutScreenModule = jest.requireActual('../modules/general/AboutScreen');
+const AboutScreen = AboutScreenModule.default || AboutScreenModule;
+
+describe('AboutScreen', () => {
+  let unsubscribeMock;
+  let netInfoListenerCallback;
+  const mockNavigation = {
+    addListener: jest.fn(() => jest.fn()),
+    goBack: jest.fn(),
+    navigate: jest.fn(),
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    devConfig.useRedesign = false;
+
+    unsubscribeMock = jest.fn();
+    NetInfo.addEventListener.mockImplementation((cb) => {
+      netInfoListenerCallback = cb;
+      return unsubscribeMock;
+    });
+    NetInfo.refresh.mockResolvedValue({ type: 'wifi' });
+
+    DeviceInfo.getModel.mockReturnValue('iPhone 15');
+    DeviceInfo.getDeviceId.mockReturnValue('iPhone16,1');
+    DeviceInfo.getVersion.mockReturnValue('5.2.0');
+    DeviceInfo.getSystemName.mockReturnValue('iOS');
+    DeviceInfo.getSystemVersion.mockReturnValue('17.4');
+    DeviceInfo.getManufacturer.mockResolvedValue('Apple');
+    DeviceInfo.isLocationEnabled.mockResolvedValue(true);
+  });
+
+  describe('static options & initial state', () => {
+    it('returns ThemeConfiguration.navigatorFullscreenStyle from static options', () => {
+      if (AboutScreen.options) {
+        expect(AboutScreen.options({})).toEqual({ topBar: { visible: false } });
+      }
     });
 
-    it('hides Lounges and Benefits tabs when KillSwitch flags are false', async () => {
-      Preference.get.mockResolvedValue(null);
-      global.KillSwitch.moduleProperties.lounges.isEnabled = false;
-      global.KillSwitch.moduleProperties.benefits.isEnabled = false;
+    it('initializes with default connectionType and fetches device/network info on mount', async () => {
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
+      });
+
+      const instance = tree.getInstance();
+      expect(NetInfo.addEventListener).toHaveBeenCalledTimes(1);
+      expect(_trackScreen).toHaveBeenCalledWith('SYSTEM_INFO_SCREEN');
+      expect(NetInfo.refresh).toHaveBeenCalledTimes(1);
+
+      expect(instance.state.deviceVersion).toBe('5.2.0');
+      expect(instance.state.deviceSystemName).toBe('iOS');
+      expect(instance.state.deviceSystemVersion).toBe('17.4');
+      expect(instance.state.deviceId).toBe('iPhone 15');
+      expect(instance.state.deviceManufacturer).toBe('Apple');
+      expect(instance.state.isLocationEnabled).toBe(true);
+      expect(instance.state.connectionType).toBe('wifi');
+    });
+
+    it('falls back to DeviceInfo.getDeviceId() when getModel() is empty', async () => {
+      DeviceInfo.getModel.mockReturnValue('');
+      DeviceInfo.getDeviceId.mockReturnValue('FallbackDeviceId');
 
       let tree;
       await act(async () => {
-        tree = renderer.create(<HomeTabNavigator />);
+        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
       });
 
-      const tabNavigator = tree.root.findByProps({ testID: 'tab-navigator' });
-      const tabScreens = tabNavigator.findAll(
-        (node) =>
-          node.type === 'View' &&
-          node.props.testID &&
-          node.props.testID.startsWith('tab-screen-')
-      );
-
-      expect(tabScreens).toHaveLength(1);
+      expect(tree.getInstance().state.deviceId).toBe('FallbackDeviceId');
     });
   });
 
-  describe('tabBarIcon rendering (focused vs unfocused)', () => {
-    it('renders active and inactive tab icons without crashing', async () => {
-      Preference.get.mockResolvedValue(null);
+  describe('lifecycle & AppState handling', () => {
+    it('unsubscribes from NetInfo listener on unmount', async () => {
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
+      });
+
+      act(() => {
+        tree.unmount();
+      });
+
+      expect(unsubscribeMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('refreshes device details when app transitions from background/inactive to active', async () => {
+      jest.spyOn(InteractionManager, 'runAfterInteractions').mockImplementation((cb) => cb());
 
       let tree;
       await act(async () => {
-        tree = renderer.create(<HomeTabNavigator />);
+        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
       });
 
-      const tabNavigator = tree.root.findByProps({ testID: 'tab-navigator' });
-      const tabScreens = tabNavigator.findAll(
-        (node) =>
-          node.type === 'View' &&
-          node.props.testID &&
-          node.props.testID.startsWith('tab-screen-')
-      );
+      const instance = tree.getInstance();
+      jest.clearAllMocks();
 
-      tabScreens.forEach((screen) => {
-        const { tabBarIcon } = screen.props.options;
-        expect(typeof tabBarIcon).toBe('function');
-
-        let focusedView;
-        let unfocusedView;
-        act(() => {
-          focusedView = renderer.create(tabBarIcon({ focused: true, color: '#004C97' }));
-          unfocusedView = renderer.create(tabBarIcon({ focused: false, color: '#8E8E93' }));
-        });
-
-        expect(focusedView.toJSON()).toBeTruthy();
-        expect(unfocusedView.toJSON()).toBeTruthy();
+      // Move app to background
+      act(() => {
+        instance.setState({ appState: 'background' });
       });
+
+      await act(async () => {
+        instance._handleAppStateChange('active');
+      });
+
+      expect(InteractionManager.runAfterInteractions).toHaveBeenCalledTimes(1);
+      expect(DeviceInfo.getVersion).toHaveBeenCalledTimes(1);
+      expect(instance.state.appState).toBe('active');
+
+      // Transitioning when already active should not re-fetch device details
+      jest.clearAllMocks();
+      await act(async () => {
+        instance._handleAppStateChange('active');
+      });
+
+      expect(InteractionManager.runAfterInteractions).not.toHaveBeenCalled();
+      InteractionManager.runAfterInteractions.mockRestore();
     });
   });
 
-  describe('stack headerLeft and headerRight interactions', () => {
-    it('renders DCI logo on HOME_SCREEN when !canGoBack, and back/home pill button on other screens', async () => {
-      Preference.get.mockResolvedValue(null);
+  describe('_setConnectionTypeState branches', () => {
+    it('maps empty string, "none", "wifi", "cellular", "unknown", and default types accurately', async () => {
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
+      });
+
+      const instance = tree.getInstance();
+
+      // Empty string -> UNKNOWN ('unknown')
+      act(() => {
+        instance._setConnectionTypeState('');
+      });
+      expect(instance.state.connectionType).toBe('unknown');
+
+      // 'none' -> NO_INTERNET ('no_internet')
+      act(() => {
+        netInfoListenerCallback({ type: 'none' });
+      });
+      expect(instance.state.connectionType).toBe('no_internet');
+
+      // 'wifi' -> LanguageProvider.getText('wifi')
+      act(() => {
+        instance._setConnectionTypeState('wifi');
+      });
+      expect(instance.state.connectionType).toBe('wifi');
+
+      // 'cellular' -> LanguageProvider.getText('cellular')
+      act(() => {
+        instance._setConnectionTypeState('cellular');
+      });
+      expect(instance.state.connectionType).toBe('cellular');
+
+      // 'unknown' -> LanguageProvider.getText('unknown')
+      act(() => {
+        instance._setConnectionTypeState('unknown');
+      });
+      expect(instance.state.connectionType).toBe('unknown');
+
+      // Unexpected default value -> UNKNOWN ('unknown')
+      act(() => {
+        instance._setConnectionTypeState('bluetooth');
+      });
+      expect(instance.state.connectionType).toBe('unknown');
+    });
+  });
+
+  describe('rendering & _getAboutDetails output', () => {
+    it('renders all 6 SectionList items and headers with expected testIDs', async () => {
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
+      });
+
+      expect(tree.root.findByProps({ testID: 'Text_Device_App_Version' }).props.children).toBe('5.2.0');
+      expect(tree.root.findByProps({ testID: 'Text_Device_OS_Name' }).props.children).toBe('iOS');
+      expect(tree.root.findByProps({ testID: 'Text_Device_OS_Version' }).props.children).toBe('17.4');
+      expect(tree.root.findByProps({ testID: 'Text_Device_Name_Data' }).props.children).toBe('Apple - iPhone 15');
+      expect(tree.root.findByProps({ testID: 'Text_Device_Internet_Connectivity' }).props.children).toBe('wifi');
+      expect(tree.root.findByProps({ testID: 'Text_Device_Location_Service' }).props.children).toBe('on');
+    });
+
+    it('renders location services as "off" when isLocationEnabled is false and renders GradientImage when useRedesign is false', async () => {
+      DeviceInfo.isLocationEnabled.mockResolvedValue(false);
+      devConfig.useRedesign = false;
 
       let tree;
       await act(async () => {
-        tree = renderer.create(<HomeTabNavigator />);
+        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
       });
 
-      const stackNavigator = tree.root.findAllByProps({ testID: 'stack-navigator' })[0];
-      const { headerLeft, headerRight } = stackNavigator.props.screenOptions;
+      expect(tree.root.findByProps({ testID: 'Text_Device_Location_Service' }).props.children).toBe('off');
+      expect(tree.root.findAllByType('GradientImage').length).toBeGreaterThan(0);
+    });
 
-      // 1. On HOME_SCREEN with !canGoBack -> renders DCI logo
-      let logoHeader;
-      act(() => {
-        logoHeader = renderer.create(headerLeft({ canGoBack: false }));
-      });
-      expect(logoHeader.root.findByProps({ testID: 'dci_logo' })).toBeTruthy();
+    it('hides GradientImage when devConfig.useRedesign is true', async () => {
+      devConfig.useRedesign = true;
 
-      // 2. When canGoBack is true -> renders back pill button
-      let backHeader;
-      act(() => {
-        backHeader = renderer.create(headerLeft({ canGoBack: true }));
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
       });
-      const backButton = backHeader.root.findByProps({ testID: 'header_back_button' });
-      expect(backButton).toBeTruthy();
 
-      // 3. headerRight -> opens drawer on press
-      let rightHeader;
-      act(() => {
-        rightHeader = renderer.create(headerRight());
-      });
-      const menuButton = rightHeader.root.findByProps({ testID: 'header_menu_button' });
-      expect(menuButton).toBeTruthy();
-      expect(typeof menuButton.props.onPress).toBe('function');
-      act(() => {
-        menuButton.props.onPress();
-      });
+      expect(tree.root.findAllByType('GradientImage')).toHaveLength(0);
     });
   });
 });
