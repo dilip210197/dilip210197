@@ -1,296 +1,351 @@
 import React from 'react';
 import { InteractionManager } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
-import NetInfo from '@react-native-community/netinfo';
-import DeviceInfo from 'react-native-device-info';
-import { _trackScreen } from '../../js/common/analytics/analyticsTracking';
+import { _trackScreen, _trackEventWithDetails } from '../../js/common/analytics/analyticsTracking';
+import { getOfflineToggleState } from '../../js/common/offline/OfflineUtils';
 import devConfig from '../../js/common/config/devConfig';
 
-// Global variables required by AboutScreen.js
+// Global variables required by CurrencyConverter.js
 global.LanguageProvider = {
   getText: jest.fn((key) => key),
+  getLocale: jest.fn(() => 'en-US'),
 };
 
 global.ThemeConfiguration = {
-  navigatorFullScreenStyle: { topBar: { visible: false } },
+  DEFAULT_SPACING_THIRTY: 30,
 };
 
-// Mock SectionList with __esModule interop so react-native resolves it as a valid component
-jest.mock('react-native/Libraries/Lists/SectionList', () => {
-  const React = require('react');
-  const { View } = require('react-native');
-  const MockSectionList = ({ sections = [], renderItem, renderSectionHeader, keyExtractor, ...props }) => (
-    <View testID="mock-section-list" {...props}>
-      {sections.map((section, sIdx) => (
-        <View key={`section-${sIdx}`}>
-          {renderSectionHeader && renderSectionHeader({ section })}
-          {(section.data || []).map((item, iIdx) => (
-            <View key={keyExtractor ? keyExtractor(item, iIdx) : `item-${iIdx}`}>
-              {renderItem && renderItem({ item, index: iIdx, section })}
-            </View>
-          ))}
-        </View>
-      ))}
-    </View>
-  );
-  return {
-    __esModule: true,
-    default: MockSectionList,
-  };
-});
-
-// Mock external & native modules
-jest.mock('@react-native-community/netinfo', () => ({
-  addEventListener: jest.fn(),
-  refresh: jest.fn(),
-}));
-
-jest.mock('react-native-device-info', () => ({
-  hasNotch: jest.fn(() => false),
-  getModel: jest.fn(),
-  getDeviceId: jest.fn(),
-  getVersion: jest.fn(),
-  getSystemName: jest.fn(),
-  getSystemVersion: jest.fn(),
-  getManufacturer: jest.fn(),
-  isLocationEnabled: jest.fn(),
-}));
-
+// Mock child components & utilities
 jest.mock('react-redux', () => ({
   connect: () => (Component) => Component,
 }));
 
-jest.mock('../../js/common/analytics/analyticsTracking', () => ({
-  _trackScreen: jest.fn(),
-}));
-
-jest.mock('../../js/common/analytics/trackingConstants', () => ({
-  default: {
-    SYSTEM_INFO_SCREEN: 'SYSTEM_INFO_SCREEN',
-  },
-}));
-
-jest.mock('../../js/common/config/devConfig', () => ({
-  useRedesign: false,
-}));
-
-jest.mock('../../js/common/components/BaseComponent', () => {
+jest.mock('../../js/common/components/Icon', () => 'Icon');
+jest.mock('../../js/common/components/Modal', () => {
   const React = require('react');
-  return class MockBaseComponent extends React.Component {
-    componentDidMount() {}
-    componentWillUnmount() {}
-  };
+  const { View } = require('react-native');
+  return ({ children, ...props }) => (
+    <View testID="custom-modal" {...props}>
+      {children}
+    </View>
+  );
 });
-
-jest.mock('../../js/common/components/GradientImage', () => 'GradientImage');
+jest.mock('../../js/common/components/CurrencyTextInput', () => 'CurrencyTextInput');
+jest.mock('../../js/modules/tools/currencyConverter/CurrencyList', () => 'CurrencyList');
 jest.mock('../../js/common/components/LocationHeader', () => 'LocationHeader');
 jest.mock('../../js/common/components/CommonHeader', () => 'CommonHeader');
+jest.mock('../../js/common/components/GradientImage', () => 'GradientImage');
+jest.mock('../../js/common/components/OfflineErrorMessage', () => 'OfflineErrorMessage');
+jest.mock('../../js/common/global/ErrorComponent', () => 'ErrorComponent');
+jest.mock('../../js/common/components/DCIActivityIndicator', () => 'ActivityIndicator');
+
+// Note: CurrencyConverter imports 'Theameable' from '../../../common/components/Themeable'
 jest.mock('../../js/common/components/Themeable', () => {
   const React = require('react');
   const { View } = require('react-native');
   return ({ children }) => <View testID="themeable">{children}</View>;
 });
 
-const AboutScreenModule = jest.requireActual('../modules/general/AboutScreen');
-const AboutScreen = AboutScreenModule.default || AboutScreenModule;
+jest.mock('../../js/common/utils/currencyUtils/map', () => ({
+  maps: {
+    USD: '$',
+    EUR: '€',
+    GBP: '£',
+  },
+}));
 
-describe('AboutScreen', () => {
-  let unsubscribeMock;
-  let netInfoListenerCallback;
-  const mockNavigation = {
-    addListener: jest.fn(() => jest.fn()),
-    goBack: jest.fn(),
-    navigate: jest.fn(),
+jest.mock('../../js/modules/tools/currencyConverter/currencyConverterActions', () => ({
+  getAllCurrencies: jest.fn(),
+  saveSelectedCurrencies: jest.fn(),
+  saveRecentCurrencyList: jest.fn(),
+}));
+
+jest.mock('../../js/common/config/devConfig', () => ({
+  useRedesign: false,
+}));
+
+jest.mock('../../js/common/offline/OfflineUtils', () => ({
+  getOfflineToggleState: jest.fn(() => false),
+}));
+
+jest.mock('../../js/common/offline/DownloadUtils', () => ({
+  CURRENCY: 'CURRENCY',
+}));
+
+jest.mock('../../js/common/analytics/analyticsTracking', () => ({
+  _trackScreen: jest.fn(),
+  _trackEventWithDetails: jest.fn(),
+}));
+
+jest.mock('../../js/common/analytics/trackingConstants', () => ({
+  ANALYTICS_CURRENCY_CONVERTER: 'ANALYTICS_CURRENCY_CONVERTER',
+  default: {
+    CURRENCY_CONVERTOR_SCREEN: 'CURRENCY_CONVERTOR_SCREEN',
+    CURRENCY_CONVERTOR_COUNTRY_SELECTION: 'CURRENCY_CONVERTOR_COUNTRY_SELECTION',
+    CURRENCY_LIST_SCREEN: 'CURRENCY_LIST_SCREEN',
+    CURRENCY_CONVERTER_ERROR_SCREEN: 'CURRENCY_CONVERTER_ERROR_SCREEN',
+  },
+}));
+
+const CurrencyConverterModule = jest.requireActual('../modules/tools/currencyConverter/CurrencyConverter');
+const CurrencyConverter = CurrencyConverterModule.default || CurrencyConverterModule;
+
+describe('CurrencyConverter', () => {
+  const usdCurrency = {
+    name: 'US Dollar',
+    curr_cd: 'USD',
+    exchange_rate: 1.0,
+  };
+
+  const eurCurrency = {
+    name: 'Euro',
+    curr_cd: 'EUR',
+    exchange_rate: 0.85,
+  };
+
+  const mockCurrencyActions = {
+    getAllCurrencies: jest.fn(),
+    saveSelectedCurrencies: jest.fn(),
+    saveRecentCurrencyList: jest.fn(),
+  };
+
+  const defaultProps = {
+    isLoading: false,
+    isFail: false,
+    currencies: [usdCurrency, eurCurrency],
+    lastUpdated: '2026-12-15T10:00:00Z',
+    connectionState: true,
+    offlineAccessModules: [],
+    selectedCurrency: {
+      fromCurrencyItem: {},
+      toCurrencyItem: {},
+    },
+    currencyActions: mockCurrencyActions,
+    componentId: 'Component1',
+    showFavoritesOnly: false,
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
     devConfig.useRedesign = false;
-
-    global.ThemeConfiguration = {
-      navigatorFullScreenStyle: { topBar: { visible: false } },
-    };
-
-    unsubscribeMock = jest.fn();
-    NetInfo.addEventListener.mockImplementation((cb) => {
-      netInfoListenerCallback = cb;
-      return unsubscribeMock;
-    });
-    NetInfo.refresh.mockResolvedValue({ type: 'wifi' });
-
-    DeviceInfo.getModel.mockReturnValue('iPhone 15');
-    DeviceInfo.getDeviceId.mockReturnValue('iPhone16,1');
-    DeviceInfo.getVersion.mockReturnValue('5.2.0');
-    DeviceInfo.getSystemName.mockReturnValue('iOS');
-    DeviceInfo.getSystemVersion.mockReturnValue('17.4');
-    DeviceInfo.getManufacturer.mockResolvedValue('Apple');
-    DeviceInfo.isLocationEnabled.mockResolvedValue(true);
+    getOfflineToggleState.mockReturnValue(false);
+    jest.spyOn(InteractionManager, 'runAfterInteractions').mockImplementation((cb) => cb());
   });
 
-  describe('static options & initial state', () => {
-    it('returns ThemeConfiguration.navigatorFullScreenStyle from static options', () => {
-      if (AboutScreen.options) {
-        expect(AboutScreen.options({})).toEqual({ topBar: { visible: false } });
-      }
-    });
+  afterEach(() => {
+    InteractionManager.runAfterInteractions.mockRestore();
+  });
 
-    it('initializes with default connectionType and fetches device/network info on mount', async () => {
-      let tree;
-      await act(async () => {
-        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
-      });
-
+  describe('lifecycle, initialization & analytics', () => {
+    it('fetches all currencies and tracks screen on mount without tracking empty selection', () => {
+      const tree = renderer.create(<CurrencyConverter {...defaultProps} />);
       const instance = tree.getInstance();
-      expect(NetInfo.addEventListener).toHaveBeenCalledTimes(1);
-      expect(_trackScreen).toHaveBeenCalledWith('SYSTEM_INFO_SCREEN');
-      expect(NetInfo.refresh).toHaveBeenCalledTimes(1);
 
-      expect(instance.state.deviceVersion).toBe('5.2.0');
-      expect(instance.state.deviceSystemName).toBe('iOS');
-      expect(instance.state.deviceSystemVersion).toBe('17.4');
-      expect(instance.state.deviceId).toBe('iPhone 15');
-      expect(instance.state.deviceManufacturer).toBe('Apple');
-      expect(instance.state.isLocationEnabled).toBe(true);
-      expect(instance.state.connectionType).toBe('wifi');
+      expect(instance.state.fromCurrencyValue).toBe('0');
+      expect(instance.state.toConvertedValue).toBe('0');
+      expect(instance.state.showCurrencyModal).toBe(false);
+      expect(mockCurrencyActions.getAllCurrencies).toHaveBeenCalledTimes(1);
+      expect(_trackScreen).toHaveBeenCalledWith('CURRENCY_CONVERTOR_SCREEN');
+      expect(_trackEventWithDetails).not.toHaveBeenCalled();
     });
 
-    it('falls back to DeviceInfo.getDeviceId() when getModel() is empty', async () => {
-      DeviceInfo.getModel.mockReturnValue('');
-      DeviceInfo.getDeviceId.mockReturnValue('FallbackDeviceId');
+    it('tracks event details when both fromCurrencyItem and toCurrencyItem are populated on mount', () => {
+      const propsWithSelected = {
+        ...defaultProps,
+        selectedCurrency: {
+          fromCurrencyItem: usdCurrency,
+          toCurrencyItem: eurCurrency,
+        },
+      };
 
-      let tree;
-      await act(async () => {
-        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
-      });
+      renderer.create(<CurrencyConverter {...propsWithSelected} />);
 
-      expect(tree.getInstance().state.deviceId).toBe('FallbackDeviceId');
+      expect(_trackEventWithDetails).toHaveBeenCalledWith(
+        'ANALYTICS_CURRENCY_CONVERTER',
+        'CURRENCY_CONVERTOR_COUNTRY_SELECTION',
+        expect.objectContaining({
+          from_currency: 'US Dollar (USD)',
+          to_currency: 'Euro (EUR)',
+        })
+      );
     });
   });
 
-  describe('lifecycle & AppState handling', () => {
-    it('unsubscribes from NetInfo listener on unmount', async () => {
-      let tree;
-      await act(async () => {
-        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
-      });
-
-      act(() => {
-        tree.unmount();
-      });
-
-      expect(unsubscribeMock).toHaveBeenCalledTimes(1);
-    });
-
-    it('refreshes device details when app transitions from background/inactive to active', async () => {
-      jest.spyOn(InteractionManager, 'runAfterInteractions').mockImplementation((cb) => cb());
-
-      let tree;
-      await act(async () => {
-        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
-      });
-
+  describe('helper methods & currency conversion logic', () => {
+    it('resolves currency symbols case-insensitively and returns empty string for invalid/unknown codes', () => {
+      const tree = renderer.create(<CurrencyConverter {...defaultProps} />);
       const instance = tree.getInstance();
-      jest.clearAllMocks();
 
-      act(() => {
-        instance.setState({ appState: 'background' });
-      });
-
-      await act(async () => {
-        instance._handleAppStateChange('active');
-      });
-
-      expect(InteractionManager.runAfterInteractions).toHaveBeenCalledTimes(1);
-      expect(DeviceInfo.getVersion).toHaveBeenCalledTimes(1);
-      expect(instance.state.appState).toBe('active');
-
-      jest.clearAllMocks();
-      await act(async () => {
-        instance._handleAppStateChange('active');
-      });
-
-      expect(InteractionManager.runAfterInteractions).not.toHaveBeenCalled();
-      InteractionManager.runAfterInteractions.mockRestore();
+      expect(instance._getSymbolFromCurrency('usd')).toBe('$');
+      expect(instance._getSymbolFromCurrency('EUR')).toBe('€');
+      expect(instance._getSymbolFromCurrency('INR')).toBe('');
+      expect(instance._getSymbolFromCurrency(null)).toBe('');
     });
-  });
 
-  describe('_setConnectionTypeState branches', () => {
-    it('maps empty string, "none", "wifi", "cellular", "unknown", and default types accurately', async () => {
-      let tree;
-      await act(async () => {
-        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
-      });
+    it('converts currency accurately when amount changes and valid currencies are selected', () => {
+      const propsWithSelected = {
+        ...defaultProps,
+        selectedCurrency: {
+          fromCurrencyItem: usdCurrency, // rate: 1.0
+          toCurrencyItem: eurCurrency,   // rate: 0.85
+        },
+      };
 
+      const tree = renderer.create(<CurrencyConverter {...propsWithSelected} />);
       const instance = tree.getInstance();
 
       act(() => {
-        instance._setConnectionTypeState('');
+        instance._onAmountChange('85');
       });
-      expect(instance.state.connectionType).toBe('unknown');
+
+      // (1.0 * 85) / 0.85 = 100
+      expect(instance.state.fromCurrencyValue).toBe('85');
+      expect(instance.state.toConvertedValue).toBe('100');
+    });
+
+    it('does not update toConvertedValue if either currency item is empty', () => {
+      const tree = renderer.create(<CurrencyConverter {...defaultProps} />);
+      const instance = tree.getInstance();
 
       act(() => {
-        netInfoListenerCallback({ type: 'none' });
+        instance._onAmountChange('50');
       });
-      expect(instance.state.connectionType).toBe('no_internet');
 
-      act(() => {
-        instance._setConnectionTypeState('wifi');
-      });
-      expect(instance.state.connectionType).toBe('wifi');
+      expect(instance.state.fromCurrencyValue).toBe('50');
+      expect(instance.state.toConvertedValue).toBe('0');
+    });
 
-      act(() => {
-        instance._setConnectionTypeState('cellular');
-      });
-      expect(instance.state.connectionType).toBe('cellular');
+    it('formats _updateTextField for empty and populated CurrencyItem objects', () => {
+      const tree = renderer.create(<CurrencyConverter {...defaultProps} />);
+      const instance = tree.getInstance();
 
-      act(() => {
-        instance._setConnectionTypeState('unknown');
-      });
-      expect(instance.state.connectionType).toBe('unknown');
-
-      act(() => {
-        instance._setConnectionTypeState('bluetooth');
-      });
-      expect(instance.state.connectionType).toBe('unknown');
+      expect(instance._updateTextField({})).toBe('select_currency');
+      expect(instance._updateTextField(usdCurrency)).toContain('USD');
     });
   });
 
-  describe('rendering & _getAboutDetails output', () => {
-    it('renders all 6 SectionList items and headers with expected testIDs', async () => {
-      let tree;
-      await act(async () => {
-        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
-      });
+  describe('modal interactions & currency item selection', () => {
+    it('opens modal with selectedField "From" or "To" and toggles it closed', () => {
+      const tree = renderer.create(<CurrencyConverter {...defaultProps} />);
+      const instance = tree.getInstance();
 
-      expect(tree.root.findByProps({ testID: 'Text_Device_App_Version' }).props.children).toBe('5.2.0');
-      expect(tree.root.findByProps({ testID: 'Text_Device_OS_Name' }).props.children).toBe('iOS');
-      expect(tree.root.findByProps({ testID: 'Text_Device_OS_Version' }).props.children).toBe('17.4');
-      expect(tree.root.findByProps({ testID: 'Text_Device_Name_Data' }).props.children).toBe('Apple - iPhone 15');
-      expect(tree.root.findByProps({ testID: 'Text_Device_Internet_Connectivity' }).props.children).toBe('wifi');
-      expect(tree.root.findByProps({ testID: 'Text_Device_Location_Service' }).props.children).toBe('on');
+      act(() => {
+        instance._loadCurrencyList(true);
+      });
+      expect(instance.state.showCurrencyModal).toBe(true);
+      expect(instance.state.selectedField).toBe('From');
+
+      act(() => {
+        instance._onToggleCurrencyModal();
+      });
+      expect(instance.state.showCurrencyModal).toBe(false);
+
+      act(() => {
+        instance._loadCurrencyList(false);
+      });
+      expect(instance.state.showCurrencyModal).toBe(true);
+      expect(instance.state.selectedField).toBe('To');
     });
 
-    it('renders location services as "off" when isLocationEnabled is false and renders GradientImage when useRedesign is false', async () => {
-      DeviceInfo.isLocationEnabled.mockResolvedValue(false);
-      devConfig.useRedesign = false;
+    it('handles _onItemSelected for both "From" and "To" selections and saves recent currency', () => {
+      const propsWithSelected = {
+        ...defaultProps,
+        selectedCurrency: {
+          fromCurrencyItem: usdCurrency,
+          toCurrencyItem: eurCurrency,
+        },
+      };
 
-      let tree;
-      await act(async () => {
-        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
+      const tree = renderer.create(<CurrencyConverter {...propsWithSelected} />);
+      const instance = tree.getInstance();
+
+      // Select "From" currency
+      act(() => {
+        instance._loadCurrencyList(true);
+        instance._onItemSelected(usdCurrency);
       });
 
-      expect(tree.root.findByProps({ testID: 'Text_Device_Location_Service' }).props.children).toBe('off');
-      expect(tree.root.findAllByType('GradientImage').length).toBeGreaterThan(0);
+      expect(instance.state.showCurrencyModal).toBe(false);
+      expect(mockCurrencyActions.saveSelectedCurrencies).toHaveBeenCalledWith({
+        fromCurrencyItem: usdCurrency,
+      });
+      expect(mockCurrencyActions.saveRecentCurrencyList).toHaveBeenCalledWith(usdCurrency);
+
+      // Select "To" currency
+      act(() => {
+        instance._loadCurrencyList(false);
+        instance._onItemSelected(eurCurrency);
+      });
+
+      expect(instance.state.showCurrencyModal).toBe(false);
+      expect(mockCurrencyActions.saveSelectedCurrencies).toHaveBeenCalledWith({
+        toCurrencyItem: eurCurrency,
+      });
+      expect(mockCurrencyActions.saveRecentCurrencyList).toHaveBeenCalledWith(eurCurrency);
+    });
+  });
+
+  describe('conditional rendering states', () => {
+    it('renders OfflineErrorMessage when offline and module toggle is disabled', () => {
+      getOfflineToggleState.mockReturnValue(true);
+      const tree = renderer.create(
+        <CurrencyConverter {...defaultProps} connectionState={false} />
+      );
+
+      expect(tree.root.findAllByType('OfflineErrorMessage')).toHaveLength(1);
     });
 
-    it('hides GradientImage when devConfig.useRedesign is true', async () => {
+    it('renders ActivityIndicator when isLoading is true', () => {
+      const tree = renderer.create(
+        <CurrencyConverter {...defaultProps} isLoading={true} />
+      );
+
+      expect(tree.root.findAllByType('ActivityIndicator')).toHaveLength(1);
+    });
+
+    it('renders OfflineErrorMessage when isFail is true and offline data is unavailable', () => {
+      const tree = renderer.create(
+        <CurrencyConverter
+          {...defaultProps}
+          isFail={true}
+          currencies={undefined}
+          connectionState={false}
+        />
+      );
+
+      expect(tree.root.findAllByType('OfflineErrorMessage')).toHaveLength(1);
+    });
+
+    it('renders ErrorComponent when isFail is true while online and retries on press', () => {
+      const tree = renderer.create(
+        <CurrencyConverter {...defaultProps} isFail={true} connectionState={true} />
+      );
+
+      const errorComp = tree.root.findByType('ErrorComponent');
+      expect(errorComp).toBeTruthy();
+
+      mockCurrencyActions.getAllCurrencies.mockClear();
+      act(() => {
+        errorComp.props.onPress();
+      });
+      expect(mockCurrencyActions.getAllCurrencies).toHaveBeenCalledTimes(1);
+    });
+
+    it('renders CurrencyTextInput and converted output when currencies are selected, and hides CommonHeader when showFavoritesOnly is true', () => {
       devConfig.useRedesign = true;
+      const propsWithSelected = {
+        ...defaultProps,
+        showFavoritesOnly: true,
+        selectedCurrency: {
+          fromCurrencyItem: usdCurrency,
+          toCurrencyItem: eurCurrency,
+        },
+      };
 
-      let tree;
-      await act(async () => {
-        tree = renderer.create(<AboutScreen navigation={mockNavigation} />);
-      });
+      const tree = renderer.create(<CurrencyConverter {...propsWithSelected} />);
 
+      expect(tree.root.findAllByType('CurrencyTextInput')).toHaveLength(1);
+      expect(tree.root.findAllByType('CommonHeader')).toHaveLength(0);
       expect(tree.root.findAllByType('GradientImage')).toHaveLength(0);
     });
   });
