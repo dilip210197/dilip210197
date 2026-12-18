@@ -5,7 +5,7 @@ it('renders NoLocationSelected when updatedLocation is nil and location is disab
           <ATMFinderScreen
             {...defaultProps}
             currentLocation={undefined}
-            updatedLocation={null}
+            updatedLocation={undefined}
             isLocationEnabled={false}
             atmLocations={undefined}
             locationName={undefined}
