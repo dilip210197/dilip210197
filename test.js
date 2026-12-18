@@ -232,4 +232,379 @@ describe('ATMFinderScreen', () => {
     address: {
       address1: '123 Mount Road',
       address2: 'Suite 4',
-      address3
+      address3: 'Block B',
+      cityName: 'Chennai',
+      stateProvinceCode: 'TN',
+      postalCode: '600002',
+      countryCode: 'IN',
+      formatted: '123 Mount Road, Chennai, TN 600002',
+    },
+    features: {
+      SURCHARGE_FREE: 'YES',
+    },
+  };
+
+  const mockATMFinderActions = {
+    getAllATMLocations: jest.fn(),
+  };
+
+  const mockNavigation = {
+    push: jest.fn(),
+    navigate: jest.fn(),
+  };
+
+  let defaultProps;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    devConfig.useRedesign = false;
+    getOfflineToggleState.mockReturnValue(false);
+    store.get.mockImplementation(() => ({
+      then: (cb) => {
+        cb('');
+        return { catch: jest.fn() };
+      },
+    }));
+
+    jest
+      .spyOn(InteractionManager, 'runAfterInteractions')
+      .mockImplementation((cb) => cb());
+
+    defaultProps = {
+      isLoading: false,
+      isFail: false,
+      errorMessage: {},
+      atmLocations: [sampleAtm],
+      currentLocation: { lat: 13.0827, lon: 80.2707 },
+      updatedLocation: null,
+      connectionState: true,
+      offlineAccessModules: [],
+      distanceUnit: 'km',
+      isImperial: false,
+      isLocationEnabled: true,
+      locationName: 'Chennai',
+      showFavoritesOnly: false,
+      componentId: 'ATMFinderScreenComponent',
+      navigation: mockNavigation,
+      ATMFinderActions: mockATMFinderActions,
+      refreshCount: jest.fn(),
+      onBackNavPress: jest.fn(),
+    };
+  });
+
+  afterEach(() => {
+    InteractionManager.runAfterInteractions.mockRestore();
+  });
+
+  describe('lifecycle methods & data fetching', () => {
+    it('tracks screen, fetches favorite list and ATMs on mount, and cleans up on unmount', () => {
+      let tree;
+      act(() => {
+        tree = renderer.create(<ATMFinderScreen {...defaultProps} />);
+      });
+
+      const instance = tree.getInstance();
+      const backHandlerRemove = jest.fn();
+      instance.backHandler = { remove: backHandlerRemove };
+
+      expect(_trackScreen).toHaveBeenCalledWith('ATM_FINDER_LANDING_SCREEN');
+      expect(store.get).toHaveBeenCalledWith('ATMLocationFavoriteList');
+      expect(mockATMFinderActions.getAllATMLocations).toHaveBeenCalledWith({
+        latitude: 13.0827,
+        longitude: 80.2707,
+        radius: 25,
+        appType: 'DCI',
+        maxResults: 20,
+      });
+      expect(instance._isMounted).toBe(true);
+
+      act(() => {
+        tree.unmount();
+      });
+
+      expect(instance._isMounted).toBe(false);
+      expect(backHandlerRemove).toHaveBeenCalledTimes(1);
+    });
+
+    it('fetches favorites and sets state in componentWillAppear when store returns data', () => {
+      store.get.mockImplementation((key) => ({
+        then: (cb) => {
+          cb(key === 'AtmFavoriteListItems' ? [sampleAtm] : '|ATM001|');
+          return { catch: jest.fn() };
+        },
+      }));
+
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <ATMFinderScreen {...defaultProps} showFavoritesOnly={true} />
+        );
+      });
+
+      const instance = tree.getInstance();
+      act(() => {
+        instance.componentWillAppear();
+      });
+
+      expect(instance.state.favouriteList).toBe('|ATM001|');
+      expect(store.get).toHaveBeenCalledWith('AtmFavoriteListItems');
+    });
+
+    it('refetches ATMs in componentDidUpdate on connectionState or location changes', () => {
+      let tree;
+      act(() => {
+        tree = renderer.create(<ATMFinderScreen {...defaultProps} />);
+      });
+      jest.clearAllMocks();
+
+      const newLocation = { lat: 12.9716, lon: 77.5946 };
+      act(() => {
+        tree.update(
+          <ATMFinderScreen
+            {...defaultProps}
+            connectionState={false}
+            updatedLocation={newLocation}
+          />
+        );
+      });
+
+      expect(mockATMFinderActions.getAllATMLocations).toHaveBeenCalled();
+    });
+  });
+
+  describe('sorting, item press & favorite actions', () => {
+    it('sorts favorited ATMs first in _getSortedData and calculates distance', () => {
+      const atm2 = { ...sampleAtm, atmIdentifier: 'ATM002' };
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <ATMFinderScreen {...defaultProps} atmLocations={[sampleAtm, atm2]} />
+        );
+      });
+
+      const instance = tree.getInstance();
+      act(() => {
+        instance.setState({ favouriteList: '|ATM002|' });
+      });
+
+      const sorted = instance._getSortedData();
+      expect(sorted[0].atmIdentifier).toBe('ATM002');
+      expect(instance._getItemDistance(sampleAtm)).toBe(2.5);
+    });
+
+    it('pushes ATM_FINDER_DETAILS_SCREEN and tracks analytics in _onItemPress', () => {
+      let tree;
+      act(() => {
+        tree = renderer.create(<ATMFinderScreen {...defaultProps} />);
+      });
+
+      act(() => {
+        tree.getInstance()._onItemPress(sampleAtm);
+      });
+
+      expect(mockNavigation.push).toHaveBeenCalledWith(
+        'ATM_FINDER_DETAILS_SCREEN',
+        expect.objectContaining({
+          atmData: sampleAtm,
+        })
+      );
+      expect(_trackEventWithDetails).toHaveBeenCalledWith(
+        'ANALYTICS_ATM',
+        'ATM_SELECT_RESULT_BTN',
+        expect.objectContaining({
+          atm_name: 'Test ATM Branch',
+          atm_address: '123 Mount Road, Chennai, TN 600002',
+        })
+      );
+    });
+
+    it('handles card more options, Go action, favorite toggle, and timeout', () => {
+      let tree;
+      act(() => {
+        tree = renderer.create(<ATMFinderScreen {...defaultProps} />);
+      });
+
+      const instance = tree.getInstance();
+
+      // Open Card More Options
+      act(() => {
+        instance._toggleCardMoreOptions(true, sampleAtm, false, '1234567890');
+      });
+      expect(instance.state.showCardMoreOptions).toBe(true);
+      expect(_trackEvent).toHaveBeenCalledWith(
+        'ANALYTICS_ATM',
+        'LIST_ATM_MORE_BTN',
+        'ANALYTICS_ATM',
+        'ANALYTICS_EVENT_TYPE'
+      );
+
+      // Trigger Go option from DCICardMore
+      const cardMore = tree.root.findByType('DCICardMore');
+      const goOption = cardMore.props.cardMoreOptions.find((o) => o.type === 'Go');
+      goOption.action();
+      expect(handleOpenWithLinking).toHaveBeenCalled();
+
+      // Press Favorite
+      act(() => {
+        instance._onFavButtonPress();
+      });
+      expect(addFavItemToStore).toHaveBeenCalled();
+      expect(addFavItemArrayToStore).toHaveBeenCalled();
+      expect(instance.state.showFavModal).toBe(true);
+      expect(_trackEvent).toHaveBeenCalledWith(
+        'ANALYTICS_ATM',
+        'ATM_MORE_MENU_FAV_BTN',
+        'ANALYTICS_ATM',
+        'ANALYTICS_EVENT_TYPE'
+      );
+
+      // Favorite timeout closes modal
+      act(() => {
+        instance._favoriteTimeOut();
+      });
+      expect(instance.state.showFavModal).toBe(false);
+
+      // Cancel card more options
+      act(() => {
+        instance._toggleCardMoreOptions(false);
+      });
+      expect(_trackEvent).toHaveBeenCalledWith(
+        'ANALYTICS_ATM',
+        'ATM_MORE_MENU_CANCEL_BTN',
+        'ANALYTICS_ATM',
+        'ANALYTICS_EVENT_TYPE'
+      );
+    });
+  });
+
+  describe('map view switching, callouts & layout', () => {
+    it('switches to map view, builds map data, renders callout, and animates to current location', () => {
+      let tree;
+      act(() => {
+        tree = renderer.create(<ATMFinderScreen {...defaultProps} />);
+      });
+
+      const instance = tree.getInstance();
+
+      act(() => {
+        instance._switchView(true);
+      });
+      expect(instance.state.isMapSwitchOn).toBe(true);
+
+      const mapData = instance._getMapData();
+      expect(mapData.markerDataSource).toHaveLength(1);
+
+      const callout = instance._renderCustomCallout({ item: sampleAtm, code: 0 });
+      expect(callout).toBeTruthy();
+
+      // Callout press navigates to details screen
+      act(() => {
+        instance._onMarkerCalloutPress(0, { item: sampleAtm });
+      });
+      expect(mockNavigation.push).toHaveBeenCalledWith(
+        'ATM_FINDER_DETAILS_SCREEN',
+        expect.any(Object)
+      );
+
+      // Navigate to current location animates mapView
+      act(() => {
+        instance._navigateToCurrentLocation();
+      });
+      expect(instance.mapView.animateToRegion).toHaveBeenCalled();
+
+      // Map container layout measure
+      instance.view = {
+        measure: jest.fn((cb) => cb(0, 0, 300, 400, 10, 20)),
+      };
+      instance._onMapContainerLayout({});
+      expect(instance.mapContainerPosition).toEqual({
+        x: 10,
+        y: 20,
+        pageWidth: 300,
+        pageHeight: 400,
+      });
+    });
+  });
+
+  describe('conditional rendering states', () => {
+    it('renders OfflineErrorMessage when offline and toggle is disabled', () => {
+      getOfflineToggleState.mockReturnValue(true);
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <ATMFinderScreen {...defaultProps} connectionState={false} />
+        );
+      });
+
+      expect(tree.root.findAllByType('OfflineErrorMessage')).toHaveLength(1);
+    });
+
+    it('renders NoLocationSelected when updatedLocation is nil and location is disabled', () => {
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <ATMFinderScreen
+            {...defaultProps}
+            currentLocation={undefined}
+            updatedLocation={null}
+            isLocationEnabled={false}
+            atmLocations={undefined}
+          />
+        );
+      });
+
+      expect(tree.root.findAllByType('NoLocationSelected')).toHaveLength(1);
+    });
+
+    it('renders ActivityIndicator when isLoading is true', () => {
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <ATMFinderScreen {...defaultProps} isLoading={true} />
+        );
+      });
+
+      expect(tree.root.findAllByType('ActivityIndicator')).toHaveLength(1);
+    });
+
+    it('renders OfflineErrorMessage when isFail is true and error is ATM_NOT_DOWNLOADED', () => {
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <ATMFinderScreen
+            {...defaultProps}
+            isFail={true}
+            errorMessage={{ errorMessage: 'ATM_NOT_DOWNLOADED' }}
+          />
+        );
+      });
+
+      expect(tree.root.findAllByType('OfflineErrorMessage')).toHaveLength(1);
+    });
+
+    it('renders ErrorComponent when isFail is true with generic error while online', () => {
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <ATMFinderScreen
+            {...defaultProps}
+            isFail={true}
+            errorMessage={{ errorMessage: 'NETWORK_ERROR' }}
+          />
+        );
+      });
+
+      expect(tree.root.findAllByType('ErrorComponent')).toHaveLength(1);
+    });
+
+    it('renders CommonHeader and list items in normal loaded state', () => {
+      let tree;
+      act(() => {
+        tree = renderer.create(<ATMFinderScreen {...defaultProps} />);
+      });
+
+      expect(tree.root.findAllByType('CommonHeader')).toHaveLength(1);
+      expect(tree.root.findAllByType('ATMLocation')).toHaveLength(1);
+    });
+  });
+});
